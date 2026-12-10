@@ -138,6 +138,7 @@
   "accounts.title": "Accounts",
   "accounts.subtitle": "Offline nickname or Microsoft sign-in",
   "accounts.offline": "Offline account",
+  "accounts.add_title": "Add account",
   "accounts.offline_name": "Nickname",
   "accounts.offline_ph": "3–16 chars: A–Z, 0–9, _",
   "accounts.add_offline": "Add offline account",

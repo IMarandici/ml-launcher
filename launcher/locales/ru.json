@@ -138,6 +138,7 @@
   "accounts.title": "Аккаунты",
   "accounts.subtitle": "Офлайн-ник или вход через Microsoft",
   "accounts.offline": "Офлайн-аккаунт",
+  "accounts.add_title": "Добавить аккаунт",
   "accounts.offline_name": "Ник",
   "accounts.offline_ph": "3–16 символов: A–Z, 0–9, _",
   "accounts.add_offline": "Добавить офлайн-аккаунт",

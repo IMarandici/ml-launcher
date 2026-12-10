@@ -1341,24 +1341,30 @@ function renderAccounts(host) {
         <p class="sub">${esc(t("accounts.subtitle"))}</p>
       </div>
     </div>
-    <div class="accounts-top">
-      <div class="accounts-left">
+    <div class="accounts-layout">
+      <div class="accounts-main">
         <div class="card">
-          <div class="card-title">${esc(t("accounts.offline"))}</div>
-          <div class="field">
-            <label>${esc(t("accounts.offline_name"))}</label>
-            <input class="input" id="offlineName" maxlength="16" placeholder="${esc(t("accounts.offline_ph"))}">
+          <div class="card-title">${esc(t("accounts.add_title"))}</div>
+          <div class="accounts-add-grid">
+            <div class="accounts-add-col">
+              <div class="card-sub">${esc(t("accounts.offline"))}</div>
+              <input class="input" id="offlineName" maxlength="16" placeholder="${esc(t("accounts.offline_ph"))}">
+              <p class="hint">${esc(t("accounts.guest_note"))}</p>
+              <button class="btn btn-primary" id="addOfflineBtn">${svg("plus", 16)} ${esc(t("accounts.add_offline"))}</button>
+            </div>
+            <div class="accounts-add-col">
+              <div class="card-sub">${esc(t("accounts.microsoft"))}</div>
+              <p class="hint">${esc(t("accounts.microsoft_hint"))}</p>
+              <button class="btn btn-violet" id="msLoginBtn">${svg("user", 16)} ${esc(t("accounts.microsoft_start"))}</button>
+            </div>
           </div>
-          <button class="btn btn-primary" id="addOfflineBtn">${svg("plus", 16)} ${esc(t("accounts.add_offline"))}</button>
-          <p class="hint mt">${esc(t("accounts.guest_note"))}</p>
         </div>
         <div class="card">
-          <div class="card-title">${esc(t("accounts.microsoft"))}</div>
-          <p class="hint" style="margin-bottom:14px">${esc(t("accounts.microsoft_hint"))}</p>
-          <button class="btn btn-violet" id="msLoginBtn">${svg("user", 16)} ${esc(t("accounts.microsoft_start"))}</button>
+          <div class="card-title"><span>${esc(t("nav.accounts"))}</span><span class="badge">${accounts.length}</span></div>
+          ${accounts.length ? `<div class="account-list">${accounts.map(accountRow).join("")}</div>` : `<p class="muted" style="font-size:12.5px">${esc(t("accounts.no_accounts"))}</p>`}
         </div>
       </div>
-      <div class="card skin-card">
+      <aside class="card skin-card accounts-side">
         <div class="card-title">
           <span>${esc(t("accounts.preview_title"))}</span>
           <span class="badge green">${esc(t("accounts.preview_current"))}</span>
@@ -1375,12 +1381,7 @@ function renderAccounts(host) {
           <span class="badge" id="capeBadge">${esc(t("accounts.preview_checking"))}</span>
         </div>
         <p class="hint">${esc(t("accounts.preview_hint"))}</p>
-      </div>
-    </div>
-    <div class="section-gap"></div>
-    <div class="card">
-      <div class="card-title"><span>${esc(t("nav.accounts"))}</span><span class="badge">${accounts.length}</span></div>
-      ${accounts.length ? `<div class="account-list">${accounts.map(accountRow).join("")}</div>` : `<p class="muted" style="font-size:12.5px">${esc(t("accounts.no_accounts"))}</p>`}
+      </aside>
     </div>`;
 
   el("addOfflineBtn")?.addEventListener("click", async () => {
