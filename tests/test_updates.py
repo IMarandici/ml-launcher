@@ -262,6 +262,20 @@ class UpdatesTest(unittest.TestCase):
                 else:
                     os.environ[key] = value
 
+    def test_apply_script_handles_empty_arguments(self):
+        # Двойной клик: аргументов нет, Start-Process нельзя передавать NULL.
+        script = self.service.apply_script(
+            target=Path(r"C:\Games\ML\MLLauncher.exe"),
+            source=Path(r"C:\Games\ML\update\MLLauncher-1.4.3.exe"),
+            args=[],
+            pid=1,
+            version="1.4.3",
+        )
+        self.assertIn("function Start-Launcher", script)
+        self.assertIn("if ($arguments)", script)
+        self.assertIn("Start-Process -FilePath $target -WorkingDirectory $workDir", script)
+        self.assertNotIn("-ArgumentList $line", script.split("function Start-Launcher")[0])
+
     def test_pending_ignores_missing_file(self):
         info = self.service.check(current="1.3.1")
         pending = self.service.download(Task(id="t5", kind="update", title="x"), info=info)
