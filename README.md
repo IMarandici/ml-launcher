@@ -274,7 +274,10 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
 Скрипт прогоняет тесты и собирает `dist\MLLauncher.exe` (onefile, без консольных
-зависимостей). Статика и локали добавляются через `--add-data`.
+зависимостей). Статика и локали добавляются через `--add-data`. В exe вшиваются
+иконка и version-ресурс (`FileDescription`/`ProductName` = «ML Launcher»), а в
+GUI-режиме консоль освобождается через `FreeConsole` — в панели задач остаётся
+только окно лаунчера, без лишней кнопки `MLLauncher.exe`.
 
 ### Публикация релиза на GitHub
 
