@@ -281,7 +281,8 @@ GUI-режиме консоль освобождается через `FreeConso
 
 ### Публикация релиза на GitHub
 
-Репозиторий приватный; релизы создаются одним скриптом:
+Репозиторий публичный и доступен по ссылке
+**https://github.com/IMarandici/ml-launcher**; релизы создаются одним скриптом:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\release.ps1 `
@@ -302,7 +303,9 @@ powershell -ExecutionPolicy Bypass -File .\scripts\release.ps1 `
 (окно и favicon). Пересобрать её: `python scripts\make_icon.py` (нужен Pillow).
 
 Токен — fine-grained PAT с доступом **Contents: Read** только к этому
-репозиторию. Он попадает внутрь exe, поэтому не выдавайте ему лишних прав.
+репозиторию. Для публичного репозитория он не обязателен: без токена обновления
+тоже работают, а вшитый токен даёт лишь чтение этого же публичного репозитория.
+Он попадает внутрь exe, поэтому не выдавайте ему лишних прав.
 
 Первый push:
 
@@ -310,7 +313,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\release.ps1 `
 git init
 git add .
 git commit -m "ML Launcher 1.4.0"
-gh repo create ml-launcher --private --source . --remote origin --push
+gh repo create ml-launcher --public --source . --remote origin --push
 ```
 
 ---
@@ -369,7 +372,8 @@ gh repo create ml-launcher --private --source . --remote origin --push
   сети). Если GitHub недоступен без VPN, обновления можно ставить вручную,
   скачав `MLLauncher.exe` из релиза.
 - Вшитый в exe токен можно извлечь из файла: он даёт только чтение релизов
-  этого репозитория. Для публичного репозитория токен не нужен вовсе.
+  этого репозитория, а репозиторий теперь публичный, так что доступа к чему-то
+  ещё токен не открывает. Для публичного репозитория его можно не указывать.
 
 ---
 
