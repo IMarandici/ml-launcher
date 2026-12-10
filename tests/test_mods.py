@@ -1,0 +1,196 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from launcher.app import App
+from launcher.mods import ModError
+
+
+class FakeHttp:
+    def __init__(self):
+        self.downloads = []
+        self.json_calls = []
+        self.versions = {
+            "sodium": [
+                {
+                    "id": "v-old",
+                    "name": "Sodium old",
+                    "game_versions": ["1.19.2"],
+                    "loaders": ["fabric"],
+                    "files": [{
+                        "primary": True, "filename": "sodium-old.jar", "url": "https://cdn/old.jar",
+                        "size": 3, "hashes": {"sha1": "oldsha"},
+                    }],
+                    "dependencies": [],
+                },
+                {
+                    "id": "v1",
+                    "name": "Sodium 1.0",
+                    "game_versions": ["1.20.1"],
+                    "loaders": ["fabric"],
+                    "files": [{
+                        "primary": True, "filename": "sodium.jar", "url": "https://cdn/sodium.jar",
+                        "size": 3, "hashes": {"sha1": "sha1"},
+                    }],
+                    "dependencies": [
+                        {"project_id": "dep", "version_id": "d1", "dependency_type": "required"},
+                        {"project_id": "opt", "version_id": None, "dependency_type": "optional"},
+                    ],
+                },
+            ],
+            "dep": [
+                {
+                    "id": "d1",
+                    "name": "Dependency",
+                    "game_versions": ["1.20.1"],
+                    "loaders": ["fabric"],
+                    "files": [{
+                        "primary": True, "filename": "dep.jar", "url": "https://cdn/dep.jar",
+                        "size": 3, "hashes": {"sha1": "depsha"},
+                    }],
+                    "dependencies": [],
+                }
+            ],
+        }
+
+    def get_json(self, url, headers=None, timeout=None):
+        self.json_calls.append((url, headers))
+        if "/mods/search?" in url:
+            return {
+                "data": [{
+                    "id": 123, "slug": "jei", "name": "JEI", "summary": "Recipe viewer",
+                    "logo": {"thumbnailUrl": "https://cdn/jei.png"}, "downloadCount": 500,
+                    "authors": [{"name": "mezz"}], "categories": [{"name": "Utility"}],
+                    "latestFilesIndexes": [], "links": {"websiteUrl": "https://example"},
+                }],
+                "pagination": {"totalCount": 1},
+            }
+        if "/search?" in url:
+            return {
+                "hits": [{
+                    "project_id": "sodium", "slug": "sodium", "title": "Sodium",
+                    "description": "Fast renderer", "icon_url": "https://cdn/icon.png",
+                    "downloads": 1000, "author": "jellysquid", "categories": ["optimization"],
+                    "versions": ["1.20.1"],
+                }],
+                "total_hits": 1,
+            }
+        if "/mods/123/files?" in url:
+            return {
+                "data": [{
+                    "id": 7, "displayName": "JEI 1.20.1", "fileName": "jei.jar",
+                    "downloadUrl": "https://cdn/jei.jar", "fileLength": 3,
+                    "hashes": [{"algo": 1, "value": "cfsha"}],
+                    "dependencies": [],
+                }]
+            }
+        if "/project/" in url and url.endswith("/version"):
+            project = url.split("/project/")[1].split("/")[0]
+            return self.versions[project]
+        raise AssertionError(f"неожиданный URL: {url}")
+
+    def download(self, url, dest, **kwargs):
+        self.downloads.append(url)
+        dest = Path(dest)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(b"JAR" + url.encode())
+        return dest
+
+
+class ModrinthTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.app = App(Path(self.tmp.name))
+        self.addCleanup(self.tmp.cleanup)
+        self.app.http = FakeHttp()
+        self.profile = self.app.profiles.create({
+            "name": "Fabric pack", "mc_version": "1.20.1",
+            "loader": "fabric", "loader_version": "0.15.0",
+        })
+
+    def test_search_mapping(self):
+        result = self.app.mods.search("modrinth", "sodium", mc="1.20.1", loader="fabric")
+        self.assertEqual(result["total"], 1)
+        hit = result["hits"][0]
+        self.assertEqual(hit["provider"], "modrinth")
+        self.assertEqual(hit["name"], "Sodium")
+        url, headers = self.app.http.json_calls[0]
+        self.assertIn("project_type%3Amod", url)
+        self.assertIn("categories%3Afabric", url)
+        self.assertIn("versions%3A1.20.1", url)
+
+    def test_install_picks_compatible_version_and_dependencies(self):
+        entry = self.app.mods.install(
+            self.profile["id"], "modrinth", "sodium", kind="mod",
+        )
+        self.assertEqual(entry["version_id"], "v1")
+        mods_dir = self.app.paths.profile_dir(self.profile["id"]) / "mods"
+        self.assertTrue((mods_dir / "sodium.jar").is_file())
+        self.assertTrue((mods_dir / "dep.jar").is_file())
+        self.assertFalse((mods_dir / "sodium-old.jar").exists())
+        profile = self.app.profiles.get(self.profile["id"])
+        files = sorted(item["file"].split("/")[-1] for item in profile["mods"])
+        self.assertEqual(files, ["dep.jar", "sodium.jar"])
+        self.assertEqual(len(self.app.http.downloads), 2)
+
+    def test_install_raises_without_compatible_version(self):
+        with self.assertRaises(ModError):
+            self.app.mods.install(
+                self.profile["id"], "modrinth", "sodium", version_id="missing",
+            )
+
+    def test_installed_listing_and_remove(self):
+        self.app.mods.install(self.profile["id"], "modrinth", "sodium")
+        installed = self.app.mods.list_installed(self.profile["id"])
+        self.assertEqual(len(installed), 2)
+        target = next(item for item in installed if item["filename"] == "sodium.jar")
+        self.app.mods.remove(self.profile["id"], target["file"])
+        self.assertFalse((Path(self.tmp.name) / target["file"]).exists())
+        remaining = self.app.mods.list_installed(self.profile["id"])
+        self.assertEqual([item["filename"] for item in remaining], ["dep.jar"])
+
+    def test_remove_outside_profile_rejected(self):
+        with self.assertRaises(Exception):
+            self.app.mods.remove(self.profile["id"], "../../launcher_config.json")
+
+
+class CurseForgeTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.app = App(Path(self.tmp.name))
+        self.addCleanup(self.tmp.cleanup)
+        self.app.http = FakeHttp()
+        self.profile = self.app.profiles.create({
+            "name": "Forge pack", "mc_version": "1.20.1",
+            "loader": "forge", "loader_version": "47.2.0",
+        })
+
+    def test_search_requires_api_key(self):
+        self.app.config.set("curseforge_api_key", "")
+        with self.assertRaises(ModError):
+            self.app.mods.search("curseforge", "jei", mc="1.20.1", loader="forge")
+
+    def test_search_with_api_key(self):
+        self.app.config.set("curseforge_api_key", "key")
+        result = self.app.mods.search("curseforge", "jei", mc="1.20.1", loader="forge")
+        self.assertEqual(result["total"], 1)
+        hit = result["hits"][0]
+        self.assertEqual(hit["id"], 123)
+        self.assertEqual(hit["name"], "JEI")
+        _, headers = self.app.http.json_calls[0]
+        self.assertEqual(headers["x-api-key"], "key")
+
+    def test_install_writes_file(self):
+        self.app.config.set("curseforge_api_key", "key")
+        entry = self.app.mods.install(
+            self.profile["id"], "curseforge", "123", kind="mod",
+        )
+        self.assertEqual(entry["provider"], "curseforge")
+        self.assertTrue(
+            (self.app.paths.profile_dir(self.profile["id"]) / "mods" / "jei.jar").is_file()
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

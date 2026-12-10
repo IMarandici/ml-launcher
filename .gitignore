@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+build/
+dist/
+MLLauncher.spec
+launcher-data/
+*.log
+launcher/_build_secrets.py

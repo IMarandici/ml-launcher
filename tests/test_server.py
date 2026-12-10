@@ -1,0 +1,516 @@
+import json
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+from launcher.app import App
+from launcher.net import DEFAULT_MIRROR
+from launcher.server import ServerState, make_handler
+
+
+def png_texture(width: int, height: int) -> bytes:
+    header = (
+        b"\x89PNG\r\n\x1a\n"
+        + b"\x00\x00\x00\rIHDR"
+        + width.to_bytes(4, "big")
+        + height.to_bytes(4, "big")
+        + b"\x08\x06\x00\x00\x00"
+    )
+    return header + b"x" * 200
+
+
+class ServerTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "ROOT"
+        self.addCleanup(self.tmp.cleanup)
+        self.app = App(self.root)
+        state = ServerState(self.app)
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(state))
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base = f"http://127.0.0.1:{self.server.server_port}"
+        self.addCleanup(self._shutdown)
+
+    def _shutdown(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    # ------------------------------------------------------------- helpers
+    def request(self, method, path, payload=None, headers=None):
+        data = None
+        hdrs = dict(headers or {})
+        if payload is not None:
+            data = json.dumps(payload).encode()
+            hdrs["Content-Type"] = "application/json"
+        req = urllib.request.Request(self.base + path, data=data, headers=hdrs, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                raw = resp.read()
+                return resp.status, raw, resp.headers
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read(), exc.headers
+
+    def json(self, method, path, payload=None, headers=None):
+        status, raw, _ = self.request(method, path, payload, headers)
+        return status, json.loads(raw.decode() or "{}")
+
+    def raw(self, method, path, data, headers=None):
+        req = urllib.request.Request(self.base + path, data=data, headers=dict(headers or {}), method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return resp.status, json.loads(resp.read().decode() or "{}")
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read().decode() or "{}")
+
+    # --------------------------------------------------------------- tests
+    def test_static_index(self):
+        status, raw, headers = self.request("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertIn(b"ML Launcher", raw)
+        self.assertIn(b'id="brandMark"', raw)
+        self.assertIn(b'id="brandName"', raw)
+        self.assertNotIn(b'<div class="brand-mark">ML</div>', raw)
+        self.assertIn("text/html", headers["Content-Type"])
+        self.assertIn("Content-Security-Policy", headers)
+
+    def test_static_js_has_utf8_glyphs(self):
+        status, raw, headers = self.request("GET", "/static/app.js")
+        self.assertEqual(status, 200)
+        self.assertIn("charset=utf-8", headers["Content-Type"])
+        text = raw.decode("utf-8")
+        self.assertIn('class="pick-arrow">→<', text)
+        self.assertIn('data-modal-close aria-label="close">×<', text)
+        self.assertIn('el("brandName")', text)
+        self.assertNotIn("в†", text)
+        # Отмена и импорт: в статике должны быть обработчики
+        self.assertIn("data-task-cancel", text)
+        self.assertIn("S.importBusy", text)
+
+    def test_bootstrap(self):
+        status, data = self.json("GET", "/api/bootstrap")
+        self.assertEqual(status, 200)
+        self.assertEqual(data["language"], "ru")
+        self.assertEqual(data["app"]["root"], str(self.root))
+        self.assertIn("profiles.launch", data["translations"])
+        self.assertIn("accounts.switch", data["translations"])
+        self.assertIn("accounts.switch_current", data["translations"])
+        self.assertIn("accounts.guest_name", data["translations"])
+        self.assertEqual([l["code"] for l in data["languages"]], ["ru", "en"])
+        self.assertEqual(data["profiles"], [])
+        self.assertIn("settings.network", data["translations"])
+        self.assertEqual(data["config"]["network"]["download_source"], "official")
+        self.assertIn("network_hint", data)
+
+    def test_network_hint_endpoint(self):
+        status, data = self.json("GET", "/api/network/hint")
+        self.assertEqual(status, 200)
+        self.assertIsNone(data["suggestion"])
+
+        self.app.http._note_official_failure(False, True)
+        status, data = self.json("GET", "/api/network/hint")
+        self.assertIsNone(data["suggestion"])
+        self.app.http._note_official_failure(False, True)
+        status, data = self.json("GET", "/api/network/hint")
+        self.assertEqual(status, 200)
+        suggestion = data["suggestion"]
+        self.assertIsNotNone(suggestion)
+        self.assertEqual(suggestion["failures"], 2)
+        self.assertTrue(suggestion["mirror"].startswith("https://"))
+        self.assertTrue(suggestion["mirrors"])
+
+        status, data = self.json("POST", "/api/network/hint", {"action": "dismiss"})
+        self.assertEqual(status, 200)
+        self.assertIsNone(data["suggestion"])
+        self.assertIsNone(self.app.http.mirror_hint())
+
+    def test_network_hint_cleared_after_source_switch(self):
+        self.app.http._note_official_failure(False, True)
+        self.app.http._note_official_failure(False, True)
+        self.assertIsNotNone(self.app.http.mirror_hint())
+        status, data = self.json("POST", "/api/settings", {
+            "network": {"download_source": "mirror"},
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(data["config"]["network"]["download_source"], "mirror")
+        self.assertIsNone(self.app.http.mirror_hint())
+
+    def test_source_switch_applies_immediately(self):
+        url = "https://libraries.minecraft.net/a.jar"
+        self.app.http._prefer_mirror = True
+
+        status, data = self.json("POST", "/api/settings", {
+            "network": {"download_source": "mirror"},
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(data["config"]["network"]["download_source"], "mirror")
+        self.assertTrue(self.app.http._candidates(url)[0][1])
+
+        status, data = self.json("POST", "/api/settings", {
+            "network": {"download_source": "official"},
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(data["config"]["network"]["download_source"], "official")
+        self.assertEqual(self.app.http._candidates(url), [(url, False, True)])
+        # Смена источника сбрасывает выбранный ранее «предпочтительный» источник.
+        self.assertIsNone(self.app.http._prefer_mirror)
+
+    def test_language_switch_is_persisted(self):
+        status, data = self.json("POST", "/api/settings/language", {"language": "en"})
+        self.assertEqual(status, 200)
+        self.assertEqual(data["language"], "en")
+        self.assertEqual(data["translations"]["profiles.launch"], "Play")
+        cfg = json.loads((self.root / "launcher_config.json").read_text("utf-8"))
+        self.assertEqual(cfg["language"], "en")
+        status, again = self.json("GET", "/api/i18n?lang=en")
+        self.assertEqual(again["translations"]["profiles.launch"], "Play")
+
+    def test_unknown_language_rejected(self):
+        status, data = self.json("POST", "/api/settings/language", {"language": "xx"})
+        self.assertEqual(status, 400)
+        self.assertIn("error", data)
+
+    def test_settings_update(self):
+        status, data = self.json("POST", "/api/settings", {
+            "memory": {"xms": "1G", "xmx": "8G"},
+            "window": {"width": 1600, "height": 900},
+            "downloads": {"concurrency": 4},
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(data["config"]["memory"]["xmx"], "8G")
+        self.assertEqual(data["config"]["window"]["width"], 1600)
+        self.assertEqual(self.app.config.get("downloads")["concurrency"], 4)
+
+    def test_network_settings_and_test_endpoint(self):
+        status, data = self.json("POST", "/api/settings", {
+            "network": {
+                "download_source": "mirror",
+                "mirror": "https://mirror.example/",
+                "proxy": "http://127.0.0.1:8080",
+            },
+        })
+        self.assertEqual(status, 200)
+        network = data["config"]["network"]
+        self.assertEqual(network["download_source"], "mirror")
+        self.assertEqual(network["mirror"], "https://mirror.example")
+        self.assertEqual(network["proxy"], "http://127.0.0.1:8080")
+
+        seen = {}
+
+        def fake_test(timeout=10, overrides=None):
+            seen["overrides"] = overrides
+            return {
+                "mode": "mirror",
+                "official": {"ok": False, "status": None, "ms": 1, "error": "blocked"},
+                "mirror": {"ok": True, "status": 200, "ms": 20},
+                "mirror_url": "https://mirror.example",
+            }
+
+        self.app.http.test_sources = fake_test
+        status, data = self.json("GET", "/api/network/test")
+        self.assertEqual(status, 200)
+        self.assertTrue(data["mirror"]["ok"])
+        self.assertFalse(data["official"]["ok"])
+
+        status, data = self.json("POST", "/api/network/test", {
+            "network": {"mirror": "https://mirror2.example/", "proxy": ""},
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(seen["overrides"], {
+            "mirror": "https://mirror2.example",
+            "proxy": "",
+        })
+
+        status, data = self.json("POST", "/api/network/test", {
+            "network": {"mirror": "ftp://bad.example"},
+        })
+        self.assertEqual(status, 400)
+
+    def test_network_settings_reject_bad_addresses(self):
+        status, data = self.json("POST", "/api/settings", {
+            "network": {"mirror": "ftp://example.com"},
+        })
+        self.assertEqual(status, 400)
+        self.assertIn("error", data)
+
+    def test_account_avatar_endpoint(self):
+        account = self.app.accounts.add_offline("Steve")
+        png = b"\x89PNG\r\n\x1a\n" + b"x" * 200
+        self.app.http.request = lambda *args, **kwargs: png
+        status, raw, headers = self.request("GET", f"/api/accounts/{account['id']}/avatar")
+        self.assertEqual(status, 200)
+        self.assertEqual(raw, png)
+        self.assertEqual(headers["Content-Type"], "image/png")
+        self.assertTrue((self.app.paths.avatars / (account["uuid"].replace("-", "") + ".png")).is_file())
+
+    def test_account_skin_and_cape_endpoints(self):
+        account = self.app.accounts.add_offline("Steve")
+        skin = png_texture(64, 64)
+        cape = png_texture(64, 32)
+
+        def request(method, url, **kwargs):
+            if "mc-heads.net/skin/" in url:
+                return skin
+            if "mc-heads.net/cape/" in url:
+                return cape
+            raise RuntimeError("unexpected url")
+
+        self.app.http.request = request
+        status, raw, headers = self.request("GET", f"/api/accounts/{account['id']}/skin")
+        self.assertEqual(status, 200)
+        self.assertEqual(raw, skin)
+        self.assertEqual(headers["Content-Type"], "image/png")
+
+        status, raw, headers = self.request("GET", f"/api/accounts/{account['id']}/cape")
+        self.assertEqual(status, 200)
+        self.assertEqual(raw, cape)
+        self.assertEqual(headers["Content-Type"], "image/png")
+
+        key = account["uuid"].replace("-", "")
+        self.assertTrue((self.app.paths.skins / f"{key}.png").is_file())
+        self.assertTrue((self.app.paths.capes / f"{key}.png").is_file())
+
+    def test_missing_cape_endpoint_returns_404(self):
+        account = self.app.accounts.add_offline("Alex")
+        self.app.http.request = lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("no network"))
+        status, raw, _ = self.request("GET", f"/api/accounts/{account['id']}/cape")
+        self.assertEqual(status, 404)
+
+    def test_task_logs_visible_while_running(self):
+        release = threading.Event()
+
+        def work(task):
+            task.log("step-1")
+            release.wait(5)
+            task.log("step-2")
+            return {}
+
+        task = self.app.tasks.submit("test", "Live", work)
+        self.addCleanup(release.set)
+        logs = []
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            status, data = self.json("GET", f"/api/tasks/{task.id}")
+            logs = data["task"]["logs"]
+            if "step-1" in logs:
+                break
+            time.sleep(0.02)
+        self.assertIn("step-1", logs)
+        self.assertNotIn("step-2", logs)
+        release.set()
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            status, data = self.json("GET", f"/api/tasks/{task.id}")
+            if data["task"]["status"] == "done":
+                break
+            time.sleep(0.02)
+        self.assertEqual(data["task"]["status"], "done")
+        self.assertIn("step-2", data["task"]["logs"])
+
+    def test_profile_crud_via_api(self):
+        self.app.profiles.install = lambda profile_id, task: (_ for _ in ()).throw(
+            RuntimeError("network disabled in test")
+        )
+        status, data = self.json("POST", "/api/profiles", {
+            "name": "Pack", "mc_version": "1.20.1",
+        })
+        self.assertEqual(status, 200)
+        profile_id = data["profile"]["id"]
+        status, listing = self.json("GET", "/api/profiles")
+        self.assertEqual(len(listing["profiles"]), 1)
+        self.assertEqual(listing["profiles"][0]["name"], "Pack")
+
+        status, updated = self.json("PUT", f"/api/profiles/{profile_id}", {"name": "Renamed"})
+        self.assertEqual(updated["profile"]["name"], "Renamed")
+
+        status, removed = self.json("DELETE", f"/api/profiles/{profile_id}")
+        self.assertEqual(status, 200)
+        self.assertFalse((self.root / "profiles" / profile_id).exists())
+
+    def test_profile_path_escape_rejected(self):
+        status, data = self.json("GET", "/api/profiles/..%2F..%2Fetc")
+        self.assertIn(status, (400, 404))
+
+    def test_exports_listing(self):
+        (self.root / "exports" / "pack.zip").write_bytes(b"PK")
+        status, data = self.json("GET", "/api/exports")
+        self.assertEqual(status, 200)
+        self.assertEqual(data["exports"][0]["file"], "pack.zip")
+
+    def mrpack_bytes(self):
+        import io
+        import zipfile
+
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as zf:
+            zf.writestr("modrinth.index.json", json.dumps({
+                "formatVersion": 1,
+                "game": "minecraft",
+                "name": "Server Pack",
+                "summary": "",
+                "dependencies": {"minecraft": "1.20.1", "fabric-loader": "0.15.11"},
+                "files": [{
+                    "path": "mods/sodium.jar",
+                    "hashes": {"sha1": "a" * 40},
+                    "fileSize": 4,
+                    "downloads": [
+                        "https://cdn.modrinth.com/data/AANobbMI/versions/V1/sodium.jar"
+                    ],
+                }],
+            }))
+            zf.writestr("overrides/config/x.txt", "x")
+        return buffer.getvalue()
+
+    def fake_pack_download(self, calls):
+        def download(url, dest, sha1=None, size=None, **kwargs):
+            calls.append((url, sha1))
+            target = Path(dest)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(self.mrpack_bytes() if target.suffix == ".mrpack" else b"mod")
+            return target
+
+        self.app.http.download = download
+
+    def test_import_raw_mrpack(self):
+        calls = []
+        self.fake_pack_download(calls)
+        self.app.profiles.install = lambda pid, task: {"version_id": "1.20.1"}
+        status, data = self.raw("POST", "/api/import", self.mrpack_bytes(), {
+            "Content-Type": "application/zip",
+            "X-Filename": "pack.mrpack",
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(data["format"], "mrpack")
+        self.assertEqual(data["profile"]["loader"], "fabric")
+        self.assertEqual(data["profile"]["mc_version"], "1.20.1")
+        directory = self.app.paths.profile_dir(data["profile"]["id"])
+        self.assertTrue((directory / "mods" / "sodium.jar").is_file())
+        self.assertTrue((directory / "config" / "x.txt").is_file())
+        self.assertIn(data["task"]["kind"], ("import", "install"))
+
+    def test_import_modrinth_link(self):
+        calls = []
+        self.fake_pack_download(calls)
+        self.app.profiles.install = lambda pid, task: {"version_id": "1.20.1"}
+        found = {
+            "url": "https://cdn.modrinth.com/data/P/versions/V/pack.mrpack",
+            "filename": "pack.mrpack",
+            "sha1": "b" * 40,
+            "size": 10,
+            "title": "Fabulously Optimized",
+            "version": "1.2.3",
+        }
+        self.app.archive.modrinth_pack_url = lambda reference: dict(found, reference=reference)
+        status, data = self.json("POST", "/api/import/modrinth", {
+            "url": "https://modrinth.com/modpack/fabulously-optimized",
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(data["format"], "mrpack")
+        self.assertEqual(data["pack"]["title"], "Fabulously Optimized")
+        self.assertEqual(calls[0][1], "b" * 40)
+        self.assertTrue((self.app.paths.profile_dir(data["profile"]["id"]) / "mods" / "sodium.jar").is_file())
+
+    def test_import_modrinth_link_requires_reference(self):
+        status, data = self.json("POST", "/api/import/modrinth", {"url": "  "})
+        self.assertEqual(status, 400)
+        self.assertIn("error", data)
+
+    def test_import_raw_zip(self):
+        profile = self.app.profiles.create({
+            "name": "Packed", "mc_version": "1.20.1",
+            "loader": "fabric", "loader_version": "0.15.0",
+        })
+        target = self.app.paths.profile_dir(profile["id"]) / "mods" / "a.jar"
+        target.write_bytes(b"mod")
+        export = self.app.archive.export(profile["id"])
+        payload = (self.root / export["path"]).read_bytes()
+        calls = []
+        self.app.profiles.install = lambda pid, task: calls.append(pid) or {"version_id": "1.20.1"}
+        status, data = self.raw("POST", "/api/import", payload, {
+            "Content-Type": "application/zip",
+            "X-Filename": "pack.zip",
+        })
+        self.assertEqual(status, 200)
+        self.assertNotEqual(data["profile"]["id"], profile["id"])
+        self.assertTrue(
+            (self.app.paths.profile_dir(data["profile"]["id"]) / "mods" / "a.jar").is_file()
+        )
+        self.assertIn(data["task"]["kind"], ("import", "install"))
+
+    def test_unknown_api_route(self):
+        status, data = self.json("GET", "/api/nope")
+        self.assertEqual(status, 404)
+        self.assertIn("error", data)
+
+    def test_cross_origin_blocked(self):
+        status, data = self.json("POST", "/api/settings/language", {"language": "en"},
+                                 headers={"Origin": "https://evil.example"})
+        self.assertEqual(status, 403)
+
+    def test_task_cancel_unknown(self):
+        status, data = self.json("POST", "/api/tasks/nope/cancel", {})
+        self.assertEqual(status, 404)
+
+    def test_task_cancel_stops_cooperative_work(self):
+        started = threading.Event()
+
+        def work(task):
+            started.set()
+            for _ in range(400):
+                task.check_cancelled()
+                time.sleep(0.02)
+            return {}
+
+        task = self.app.tasks.submit("test", "Cancel me", work)
+        self.assertTrue(started.wait(5))
+        status, data = self.json("POST", f"/api/tasks/{task.id}/cancel", {})
+        self.assertEqual(status, 200)
+        self.assertTrue(data["cancelled"])
+        deadline = time.time() + 5
+        state = None
+        while time.time() < deadline:
+            _, data = self.json("GET", f"/api/tasks/{task.id}")
+            state = data["task"]["status"]
+            if state == "cancelled":
+                break
+            time.sleep(0.02)
+        self.assertEqual(state, "cancelled")
+
+    def test_task_cancel_for_finished_task_is_noop(self):
+        task = self.app.tasks.submit("test", "Quick", lambda t: {})
+        deadline = time.time() + 5
+        while task.status in ("queued", "running") and time.time() < deadline:
+            time.sleep(0.02)
+        status, data = self.json("POST", f"/api/tasks/{task.id}/cancel", {})
+        self.assertEqual(status, 200)
+        self.assertFalse(data["cancelled"])
+
+    def test_install_is_not_started_twice(self):
+        profile = self.app.profiles.create({
+            "name": "Double", "mc_version": "1.20.1", "loader": "vanilla",
+        })
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def slow_install(profile_id, task):
+            release.wait(5)
+            return {"version_id": "1.20.1"}
+
+        self.app.profiles.install = slow_install
+        first = self.json("POST", f"/api/profiles/{profile['id']}/install")[1]["task"]
+        second = self.json("POST", f"/api/profiles/{profile['id']}/install")[1]["task"]
+        self.assertEqual(first["id"], second["id"])
+        active = [
+            item for item in self.app.tasks.list()
+            if item["kind"] == "install" and item["status"] in ("queued", "running")
+        ]
+        self.assertEqual(len(active), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

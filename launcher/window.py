@@ -1,0 +1,61 @@
+"""Встроенное окно приложения: WebView2 через pywebview.
+
+Открывается как обычное настольное приложение. Если pywebview или
+WebView2 недоступны, вызывающий код откатывается на системный браузер.
+"""
+
+from __future__ import annotations
+
+import logging
+import sys
+from typing import Any
+
+if sys.platform == "win32":
+    # Статические импорты нужны PyInstaller: pywebview выбирает бэкенд динамически.
+    try:
+        import webview.platforms.edgechromium  # noqa: F401
+        import webview.platforms.winforms  # noqa: F401
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def hide_console() -> None:
+    """Прячет консольное окно у собранного exe (для запуска как приложения)."""
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return
+    try:
+        import ctypes
+
+        handle = ctypes.windll.kernel32.GetConsoleWindow()
+        if handle:
+            ctypes.windll.user32.ShowWindow(handle, 0)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def run_window(app: Any, url: str, logger: logging.Logger | None = None) -> bool:
+    """Запускает встроенное окно и блокирует поток до его закрытия."""
+    logger = logger or logging.getLogger("mlauncher")
+    try:
+        import webview
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("pywebview недоступен (%s), используется браузер", exc)
+        return False
+
+    storage = app.paths.root / "webview"
+    try:
+        storage.mkdir(parents=True, exist_ok=True)
+        webview.create_window(
+            "ML Launcher",
+            url,
+            width=1200,
+            height=820,
+            min_size=(940, 620),
+            background_color="#0f1115",
+        )
+        # private_mode=False + storage_path держат кэш WebView2 внутри ROOT_DIR.
+        webview.start(private_mode=False, storage_path=str(storage))
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Не удалось открыть встроенное окно: %s", exc)
+        return False
+    return True

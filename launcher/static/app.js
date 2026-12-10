@@ -1,0 +1,2133 @@
+"use strict";
+
+/* ================================================================== state */
+const S = {
+  boot: null,
+  lang: "ru",
+  dict: {},
+  view: "profiles",
+  versions: null,
+  loaderCache: new Map(),
+  profiles: [],
+  accounts: [],
+  running: {},
+  tasks: new Map(),
+  skinPreview: null,
+  pollTimer: null,
+  modalCleanup: null,
+  hintPending: false,
+  hintVisible: false,
+  importBusy: false,
+  update: null,
+  updateBusy: false,
+  mods: {
+    profileId: null,
+    provider: "modrinth",
+    kind: "mod",
+    query: "",
+    hits: [],
+    total: 0,
+    offset: 0,
+    installed: [],
+    loading: false,
+  },
+  backupProfileId: null,
+};
+
+const ICONS = {
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  package: '<path d="M21 8.5 12 3 3 8.5v7L12 21l9-5.5z"/><path d="m3 8.5 9 5.5 9-5.5"/><path d="M12 21v-7"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>',
+  archive: '<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v11h14V9"/><path d="M10 13h4"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8 19.36a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 3.64 15a1.7 1.7 0 0 0-1.55-1H2a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 3.64 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 8 4.64a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.36 9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/>',
+  play: '<path d="M7 4.5 20 12 7 19.5z"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
+  download: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 20h16"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+  trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  terminal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3"/><path d="M13 15h4"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/>',
+  check: '<path d="m5 12 5 5 9-9"/>',
+  alert: '<path d="M12 3 2 21h20z"/><path d="M12 9v5M12 17h.01"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  external: '<path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  dots: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+  upload: '<path d="M12 21V9"/><path d="m7 14 5-5 5 5"/><path d="M4 4h16"/>',
+  box: '<path d="M12 3 3 8v8l9 5 9-5V8z"/><path d="m3 8 9 5 9-5"/><path d="M12 21v-8"/>',
+  spark: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
+};
+
+function svg(name, size = 18) {
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ""}</svg>`;
+}
+
+/* ================================================================== utils */
+function t(key, params) {
+  let text = (S.dict && S.dict[key]) || key;
+  if (params) {
+    text = text.replace(/\{(\w+)\}/g, (m, name) => (params[name] !== undefined ? params[name] : m));
+  }
+  return text;
+}
+
+function esc(value) {
+  return String(value === undefined || value === null ? "" : value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function fmtSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} Б`;
+  const units = ["КБ", "МБ", "ГБ", "ТБ"];
+  let value = n / 1024;
+  let i = 0;
+  while (value >= 1024 && i < units.length - 1) {
+    value /= 1024;
+    i++;
+  }
+  return `${value.toFixed(value >= 100 ? 0 : 1)} ${units[i]}`;
+}
+
+function fmtDate(iso) {
+  if (!iso) return t("profiles.never");
+  const date = typeof iso === "number" ? new Date(iso * 1000) : new Date(iso);
+  if (Number.isNaN(date.getTime())) return String(iso);
+  return date.toLocaleString(S.lang === "ru" ? "ru-RU" : "en-US", {
+    day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit",
+  });
+}
+
+function fmtPlay(seconds) {
+  const total = Math.max(0, Number(seconds) || 0);
+  if (total < 60) return `${total} ${t("common.seconds")}`;
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  return hours ? `${hours} ${t("common.hours")} ${minutes} ${t("common.minutes")}` : `${minutes} ${t("common.minutes")}`;
+}
+
+function loaderLabel(loader) {
+  return t(`loader.${loader || "vanilla"}`);
+}
+
+async function api(path, options = {}) {
+  const opts = { method: options.method || "GET", headers: {} };
+  if (options.body !== undefined) {
+    opts.headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(options.body);
+  }
+  if (options.headers) Object.assign(opts.headers, options.headers);
+  const response = await fetch(path, opts);
+  let data = null;
+  try {
+    data = await response.json();
+  } catch (err) {
+    data = null;
+  }
+  if (!response.ok) {
+    // Ошибка сервера часто означает недоступный официальный CDN:
+    // проверяем, не пора ли предложить зеркало.
+    if (response.status >= 500) checkNetworkHint();
+    throw new Error((data && data.error) || `HTTP ${response.status}`);
+  }
+  return data;
+}
+
+function el(id) {
+  return document.getElementById(id);
+}
+
+function qs(sel, root = document) {
+  return root.querySelector(sel);
+}
+
+function qsa(sel, root = document) {
+  return Array.from(root.querySelectorAll(sel));
+}
+
+/* ================================================================== toasts */
+function toast(kind, title, message = "", actionHtml = "") {
+  const host = el("toasts");
+  const node = document.createElement("div");
+  node.className = `toast ${kind}`;
+  const icon = kind === "error" ? "alert" : kind === "success" ? "check" : "spark";
+  node.innerHTML = `
+    <div class="t-icon">${svg(icon, 17)}</div>
+    <div class="t-body"><strong>${esc(title)}</strong>${message ? `<span>${esc(message)}</span>` : ""}${actionHtml}</div>`;
+  host.appendChild(node);
+  setTimeout(() => {
+    node.style.opacity = "0";
+    node.style.transition = "opacity .25s";
+    setTimeout(() => node.remove(), 260);
+  }, kind === "error" ? 7000 : 4200);
+}
+
+/* ================================================================== modal */
+function openModal({ title, body = "", footer = "", wide = false, narrow = false, onMount, onClose }) {
+  const root = el("modalRoot");
+  if (S.modalCleanup) {
+    try { S.modalCleanup(); } catch (err) { /* ignore */ }
+    S.modalCleanup = null;
+  }
+  root.hidden = false;
+  root.innerHTML = `
+    <div class="modal ${wide ? "wide" : ""} ${narrow ? "narrow" : ""}" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h2>${esc(title)}</h2>
+        <button class="modal-close" data-modal-close aria-label="close">×</button>
+      </div>
+      <div class="modal-body">${body}</div>
+      ${footer ? `<div class="modal-foot">${footer}</div>` : ""}
+    </div>`;
+  S.modalCleanup = onClose || null;
+  const close = () => closeModal();
+  qsa("[data-modal-close]", root).forEach((b) => b.addEventListener("click", close));
+  root.addEventListener("click", (event) => {
+    if (event.target === root) close();
+  });
+  const onKey = (event) => {
+    if (event.key === "Escape") {
+      close();
+      document.removeEventListener("keydown", onKey);
+    }
+  };
+  document.addEventListener("keydown", onKey);
+  if (onMount) onMount(root, close);
+  return root;
+}
+
+function closeModal() {
+  if (S.modalCleanup) {
+    try { S.modalCleanup(); } catch (err) { /* ignore */ }
+    S.modalCleanup = null;
+  }
+  const root = el("modalRoot");
+  root.hidden = true;
+  root.innerHTML = "";
+}
+
+function confirmDialog(message, onConfirm, danger = true) {
+  openModal({
+    title: t("common.confirm"),
+    narrow: true,
+    body: `<p style="color:var(--muted);font-size:13px;line-height:1.6">${esc(message)}</p>`,
+    footer: `<button class="btn" data-modal-close>${esc(t("common.cancel"))}</button>
+             <button class="btn ${danger ? "btn-danger" : "btn-primary"}" id="confirmBtn">${esc(t("common.confirm"))}</button>`,
+    onMount(root, close) {
+      qs("#confirmBtn", root).addEventListener("click", () => {
+        close();
+        onConfirm();
+      });
+    },
+  });
+}
+
+/* ============================================================ mirror hint */
+/* После нескольких отказов официальных серверов предлагаем перейти на зеркало. */
+async function checkNetworkHint() {
+  if (S.hintPending || S.hintVisible) return;
+  S.hintPending = true;
+  try {
+    const data = await api("/api/network/hint");
+    if (data && data.suggestion) showMirrorHint(data.suggestion);
+  } catch (err) {
+    /* подсказка не критична для работы */
+  } finally {
+    S.hintPending = false;
+  }
+}
+
+function showMirrorHint(suggestion) {
+  if (S.hintVisible || !suggestion) return;
+  S.hintVisible = true;
+  const mirror = String(suggestion.mirror || "");
+  openModal({
+    title: t("network.hint_title"),
+    narrow: true,
+    body: `
+      <p class="hint" style="line-height:1.7">${esc(t("network.hint_body", { count: suggestion.failures || 0 }))}</p>
+      <div class="kv"><span>${esc(t("settings.mirror"))}</span><span class="filename">${esc(mirror)}</span></div>`,
+    footer: `<button class="btn" id="mirrorHintLater">${esc(t("network.hint_later"))}</button>
+             <button class="btn btn-primary" id="mirrorHintAccept">${esc(t("network.hint_switch"))}</button>`,
+    onMount(root, close) {
+      qs("#mirrorHintLater", root).addEventListener("click", async () => {
+        close();
+        try {
+          await api("/api/network/hint", { method: "POST", body: { action: "dismiss" } });
+        } catch (err) { /* ignore */ }
+      });
+      qs("#mirrorHintAccept", root).addEventListener("click", async () => {
+        close();
+        await applyMirrorSource(mirror);
+      });
+    },
+    onClose() {
+      S.hintVisible = false;
+    },
+  });
+}
+
+async function applyMirrorSource(mirror) {
+  const network = { download_source: "mirror" };
+  if (mirror) network.mirror = mirror;
+  try {
+    const result = await api("/api/settings", { method: "POST", body: { network } });
+    S.boot.config = result.config;
+    syncSourceFields(result.config);
+    toast("success", t("network.hint_switched"), mirror || "");
+  } catch (err) {
+    toast("error", t("common.error"), err.message);
+  }
+}
+
+/* Обновляет карточку сети, если она открыта, не сбрасывая остальную форму. */
+function syncSourceFields(config) {
+  const net = (config && config.network) || {};
+  const select = el("downloadSource");
+  if (select) select.value = net.download_source || "official";
+  const hint = el("sourceHint");
+  if (hint) {
+    const suffix = net.download_source === "auto" ? "_auto" : net.download_source === "mirror" ? "_mirror" : "";
+    hint.textContent = t(`settings.source_hint${suffix}`);
+  }
+  if (net.mirror) {
+    const input = el("mirrorUrl");
+    if (input) input.value = net.mirror;
+    const preset = el("mirrorPreset");
+    if (preset) {
+      const match = (S.boot.mirrors || []).find(
+        (item) => normalizeMirror(item.url) === normalizeMirror(net.mirror)
+      );
+      preset.value = match ? match.url : "custom";
+    }
+  }
+}
+
+/* ================================================================== tasks */
+function trackTask(task) {
+  if (!task || !task.id) return;
+  S.tasks.set(task.id, { ...task, handled: false });
+  startPolling();
+  renderDock();
+}
+
+function startPolling() {
+  if (S.pollTimer) return;
+  S.pollTimer = setInterval(pollTasks, 850);
+}
+
+function stopPolling() {
+  if (S.pollTimer) {
+    clearInterval(S.pollTimer);
+    S.pollTimer = null;
+  }
+}
+
+async function pollTasks() {
+  const pending = Array.from(S.tasks.values()).filter((task) => task.status === "queued" || task.status === "running");
+  if (!pending.length) {
+    stopPolling();
+    renderDock();
+    return;
+  }
+  await Promise.all(pending.map(async (task) => {
+    try {
+      const data = await api(`/api/tasks/${task.id}`);
+      const fresh = data.task;
+      const old = S.tasks.get(task.id);
+      S.tasks.set(task.id, { ...fresh, handled: old ? old.handled : false });
+      if (fresh.status !== "running" && fresh.status !== "queued") {
+        handleTaskFinished(fresh);
+      }
+    } catch (err) {
+      /* задача могла исчезнуть — не критично */
+    }
+  }));
+  renderDock();
+}
+
+/* Окно с живым логом: обновляет текст, пока открыто. */
+function openLiveLog({ title, load, active, emptyText }) {
+  let timer = null;
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+  openModal({
+    title,
+    wide: true,
+    body: `<div class="log-box" data-live-log>${esc(emptyText || "…")}</div>`,
+    onMount(root) {
+      const box = qs("[data-live-log]", root);
+      let last = null;
+      const tick = async () => {
+        if (stopped) return;
+        try {
+          const text = String((await load()) || "");
+          if (stopped) return;
+          if (text !== last) {
+            const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 32;
+            box.textContent = text || emptyText || "";
+            last = text;
+            if (stick) box.scrollTop = box.scrollHeight;
+          }
+        } catch (err) {
+          if (last === null) box.textContent = err.message || String(err);
+        }
+        if (stopped) return;
+        if (active && !active()) {
+          stop();
+          return;
+        }
+        timer = setTimeout(tick, 450);
+      };
+      tick();
+    },
+    onClose: stop,
+  });
+}
+
+function openTaskLog(taskId) {
+  const task = S.tasks.get(taskId);
+  openLiveLog({
+    title: task ? task.title : t("tasks.log"),
+    emptyText: "…",
+    load: async () => {
+      const data = await api(`/api/tasks/${taskId}`);
+      const fresh = data.task;
+      const old = S.tasks.get(taskId);
+      S.tasks.set(taskId, { ...fresh, handled: old ? old.handled : false });
+      if (fresh.status !== "running" && fresh.status !== "queued") {
+        handleTaskFinished(fresh);
+      }
+      const logs = (fresh.logs || []).slice();
+      if (fresh.status === "error" && fresh.error && !logs.some((line) => line.includes(fresh.error))) {
+        logs.push(fresh.error);
+      }
+      if (fresh.status === "cancelled" && !logs.includes(t("tasks.cancelled"))) {
+        logs.push(t("tasks.cancelled"));
+      }
+      if (!logs.length && fresh.status !== "running" && fresh.status !== "queued") {
+        logs.push(t("common.success"));
+      }
+      return logs.join("\n");
+    },
+    active: () => {
+      const current = S.tasks.get(taskId);
+      return !!current && (current.status === "running" || current.status === "queued");
+    },
+  });
+}
+
+function handleTaskFinished(task) {
+  const current = S.tasks.get(task.id);
+  if (current && current.handled) return;
+  S.tasks.set(task.id, { ...task, handled: true });
+
+  if (task.status === "error") {
+    toast("error", t("toast.task_error", { title: task.title }), task.error || "");
+    checkNetworkHint();
+  } else if (task.status === "cancelled") {
+    toast("info", t("tasks.cancelled"), task.title);
+  } else if (task.status === "done") {
+    if (task.kind === "export" && task.result && task.result.filename) {
+      const file = encodeURIComponent(task.result.filename);
+      toast("success", t("backups.exported"), task.result.filename,
+        `<div style="margin-top:6px"><a class="btn btn-sm" href="/api/export/download?file=${file}">${esc(t("backups.download"))}</a></div>`);
+    } else if (task.kind === "auth") {
+      toast("success", t("accounts.auth_success"), (task.result && task.result.username) || "");
+    } else if (task.kind === "import") {
+      toast("success", t("backups.imported"), (task.result && task.result.profile_id) || "");
+    } else if (task.kind === "update") {
+      toast("success", t("settings.updates_downloaded"),
+        (task.result && task.result.version) || "");
+      refreshUpdateStatus().then((info) => {
+        if (S.view === "settings") renderUpdateBox(info);
+      });
+    } else {
+      toast("success", task.title, t("common.success"));
+    }
+  }
+  refreshProfiles();
+  if (task.kind === "auth") refreshAccounts();
+  if (S.view === "mods") loadInstalled(S.mods.profileId);
+  if (S.view === "backups") loadExports();
+}
+
+function renderDock() {
+  const dock = el("taskDock");
+  const tasks = Array.from(S.tasks.values())
+    .filter((task) => task.status === "running" || task.status === "queued" || task.status === "error")
+    .slice(0, 3);
+  if (!tasks.length) {
+    dock.hidden = true;
+    dock.innerHTML = "";
+    return;
+  }
+  dock.hidden = false;
+  dock.innerHTML = tasks.map((task) => {
+    const statusKey = task.status === "error" ? "tasks.error" : task.status === "queued" ? "tasks.queued" : "tasks.active";
+    const stage = task.stage ? t(`stage.${task.stage}`) : "";
+    const detail = task.detail || "";
+    const percent = Math.max(0, Math.min(100, Number(task.percent) || 0));
+    return `
+      <div class="task-card ${task.status === "error" ? "error" : ""}">
+        <div class="t-head">
+          <div class="t-title">${esc(task.title)}</div>
+          <span class="badge ${task.status === "error" ? "red" : "green"}">${esc(t(statusKey))}</span>
+        </div>
+        <div class="t-stage"><span>${esc(stage)}</span><span>${percent.toFixed(0)}%</span></div>
+        <div class="progress ${task.status === "error" ? "error" : ""}"><div style="width:${percent}%"></div></div>
+        ${detail ? `<div class="t-stage" style="margin-top:6px"><span>${esc(detail)}</span></div>` : ""}
+        ${task.status === "error" && task.error ? `<div class="t-error">${esc(task.error)}</div>` : ""}
+        <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:8px">
+          ${task.logs && task.logs.length ? `<button class="link-btn" data-task-log="${esc(task.id)}">${esc(t("tasks.log"))}</button>` : ""}
+          ${task.status === "running" || task.status === "queued" ? `<button class="link-btn" style="color:var(--danger)" data-task-cancel="${esc(task.id)}">${esc(t("tasks.cancel"))}</button>` : ""}
+        </div>
+      </div>`;
+  }).join("");
+
+  qsa("[data-task-cancel]", dock).forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try { await api(`/api/tasks/${btn.dataset.taskCancel}/cancel`, { method: "POST" }); } catch (err) { /* ignore */ }
+    });
+  });
+  qsa("[data-task-log]", dock).forEach((btn) => {
+    btn.addEventListener("click", () => openTaskLog(btn.dataset.taskLog));
+  });
+}
+
+/* ================================================================== data */
+async function refreshProfiles() {
+  try {
+    const [data, running] = await Promise.all([
+      api("/api/profiles"),
+      api("/api/running").catch(() => ({ running: {} })),
+    ]);
+    S.profiles = data.profiles || [];
+    S.running = running.running || {};
+    if (S.view === "profiles") renderView();
+    if (S.view === "mods") renderModsProfileSelect();
+  } catch (err) { /* ignore */ }
+}
+
+async function refreshAccounts() {
+  try {
+    const data = await api("/api/accounts");
+    S.accounts = data.accounts || [];
+    renderBrandAccount();
+    if (S.view === "accounts") renderView();
+  } catch (err) { /* ignore */ }
+}
+
+async function loadVersions() {
+  if (S.versions) return S.versions;
+  const data = await api("/api/versions");
+  S.versions = data.versions || [];
+  return S.versions;
+}
+
+/* ================================================================== routing */
+function navigate(view) {
+  S.view = view;
+  qsa(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+  renderView();
+}
+
+function renderView() {
+  disposeSkinPreview();
+  const host = el("view");
+  if (S.view === "profiles") return renderProfiles(host);
+  if (S.view === "mods") return renderMods(host);
+  if (S.view === "accounts") return renderAccounts(host);
+  if (S.view === "settings") return renderSettings(host);
+  if (S.view === "backups") return renderBackups(host);
+}
+
+/* ================================================================== profiles */
+function renderProfiles(host) {
+  const profiles = S.profiles || [];
+  host.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h1>${esc(t("profiles.title"))}</h1>
+        <p class="sub">${esc(t("profiles.subtitle"))} · ${esc(t("profiles.count", { count: profiles.length }))}</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn btn-primary" id="newProfileBtn">${svg("plus", 16)} ${esc(t("profiles.new"))}</button>
+      </div>
+    </div>
+    ${profiles.length ? `<div class="profile-grid">${profiles.map(profileCard).join("")}</div>` : `
+      <div class="empty">
+        <div class="empty-icon">${svg("box", 34)}</div>
+        <h3>${esc(t("profiles.empty"))}</h3>
+        <p>${esc(t("profiles.empty_hint"))}</p>
+        <button class="btn btn-primary" id="emptyNewBtn">${svg("plus", 16)} ${esc(t("profiles.new"))}</button>
+      </div>`}`;
+
+  el("newProfileBtn")?.addEventListener("click", () => openProfileModal());
+  el("emptyNewBtn")?.addEventListener("click", () => openProfileModal());
+
+  qsa("[data-profile-action]", host).forEach((btn) => {
+    btn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      handleProfileAction(btn.dataset.profileAction, btn.dataset.id);
+    });
+  });
+
+  qsa("[data-menu-toggle]", host).forEach((btn) => {
+    btn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const wrap = btn.closest(".menu-wrap");
+      const existing = qs(".dropdown", wrap);
+      qsa(".dropdown", host).forEach((d) => d.remove());
+      if (existing) return;
+      const menu = document.createElement("div");
+      menu.className = "dropdown";
+      menu.innerHTML = `
+        <button data-profile-action="edit" data-id="${esc(btn.dataset.id)}">${svg("edit", 15)} ${esc(t("profiles.edit"))}</button>
+        <button data-profile-action="clone" data-id="${esc(btn.dataset.id)}">${svg("copy", 15)} ${esc(t("profiles.clone"))}</button>
+        <button data-profile-action="export" data-id="${esc(btn.dataset.id)}">${svg("archive", 15)} ${esc(t("profiles.export"))}</button>
+        <button data-profile-action="logs" data-id="${esc(btn.dataset.id)}">${svg("terminal", 15)} ${esc(t("profiles.logs"))}</button>
+        <button data-profile-action="folder" data-id="${esc(btn.dataset.id)}">${svg("folder", 15)} ${esc(t("profiles.open_folder"))}</button>
+        <button class="danger" data-profile-action="delete" data-id="${esc(btn.dataset.id)}">${svg("trash", 15)} ${esc(t("profiles.delete"))}</button>`;
+      wrap.appendChild(menu);
+      qsa("[data-profile-action]", menu).forEach((item) => {
+        item.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          menu.remove();
+          handleProfileAction(item.dataset.profileAction, item.dataset.id);
+        });
+      });
+    });
+  });
+}
+
+function profileCard(profile) {
+  const running = !!S.running[profile.id];
+  const initials = (profile.name || "?").trim().slice(0, 2).toUpperCase();
+  const loader = profile.loader || "vanilla";
+  const status = running
+    ? `<span class="badge green"><span class="dot"></span>${esc(t("profiles.running"))}</span>`
+    : profile.ready
+      ? `<span class="badge green"><span class="dot"></span>${esc(t("profiles.ready"))}</span>`
+      : `<span class="badge amber"><span class="dot"></span>${esc(t("profiles.not_installed"))}</span>`;
+  return `
+    <article class="profile-card">
+      <div class="profile-top">
+        <div class="profile-icon loader-${esc(loader)}">${esc(initials)}</div>
+        <div style="flex:1;min-width:0">
+          <div class="profile-name">${esc(profile.name)}</div>
+          <div class="profile-badges">
+            <span class="badge">${esc(profile.mc_version)}</span>
+            <span class="badge violet">${esc(loaderLabel(loader))}${profile.loader_version ? ` ${esc(profile.loader_version)}` : ""}</span>
+            ${status}
+          </div>
+        </div>
+      </div>
+      <div class="profile-meta">
+        <span>${esc(t("profiles.last_played"))}: ${esc(fmtDate(profile.last_played))}</span>
+        <span>${esc(t("profiles.play_time"))}: ${esc(fmtPlay(profile.play_time))}</span>
+      </div>
+      <div class="profile-actions">
+        ${running
+          ? `<button class="btn btn-danger" data-profile-action="stop" data-id="${esc(profile.id)}">${svg("stop", 15)} ${esc(t("profiles.stop"))}</button>`
+          : profile.ready
+            ? `<button class="btn btn-primary" data-profile-action="launch" data-id="${esc(profile.id)}">${svg("play", 15)} ${esc(t("profiles.launch"))}</button>`
+            : `<button class="btn btn-primary" data-profile-action="install" data-id="${esc(profile.id)}">${svg("download", 15)} ${esc(t("profiles.install"))}</button>`}
+        <button class="btn btn-ghost" data-profile-action="edit" data-id="${esc(profile.id)}">${esc(t("profiles.edit"))}</button>
+        <div class="menu-wrap">
+          <button class="btn btn-icon" data-menu-toggle data-id="${esc(profile.id)}" aria-label="menu">${svg("dots", 16)}</button>
+        </div>
+      </div>
+    </article>`;
+}
+
+async function handleProfileAction(action, id) {
+  const profile = S.profiles.find((item) => item.id === id);
+  if (!profile) return;
+  if (action === "launch") return launchProfile(id);
+  if (action === "stop") return stopProfile(id);
+  if (action === "install") return installProfile(id);
+  if (action === "edit") return openProfileModal(profile);
+  if (action === "clone") {
+    try {
+      await api(`/api/profiles/${id}/clone`, { method: "POST", body: {} });
+      toast("success", t("profiles.cloned"), profile.name);
+      refreshProfiles();
+    } catch (err) { toast("error", t("common.error"), err.message); }
+    return;
+  }
+  if (action === "export") return exportProfile(id);
+  if (action === "logs") return showLogs(id);
+  if (action === "folder") {
+    try {
+      await api("/api/folder", { method: "POST", body: { profile: id } });
+    } catch (err) { toast("error", t("common.error"), err.message); }
+    return;
+  }
+  if (action === "delete") {
+    confirmDialog(t("profiles.delete_confirm", { name: profile.name }), async () => {
+      try {
+        await api(`/api/profiles/${id}`, { method: "DELETE" });
+        toast("success", t("profiles.deleted"), profile.name);
+        refreshProfiles();
+      } catch (err) { toast("error", t("common.error"), err.message); }
+    });
+  }
+}
+
+async function launchProfile(id) {
+  try {
+    await api(`/api/profiles/${id}/launch`, { method: "POST" });
+    S.running[id] = true;
+    toast("success", t("profiles.launch_started"));
+    showLogs(id);
+    setTimeout(refreshProfiles, 1500);
+  } catch (err) {
+    toast("error", t("profiles.launch_failed"), err.message);
+  }
+}
+
+async function stopProfile(id) {
+  try {
+    await api(`/api/profiles/${id}/stop`, { method: "POST" });
+    delete S.running[id];
+    refreshProfiles();
+  } catch (err) { toast("error", t("common.error"), err.message); }
+}
+
+async function installProfile(id) {
+  try {
+    const data = await api(`/api/profiles/${id}/install`, { method: "POST" });
+    trackTask(data.task);
+    toast("success", t("profiles.install_started"));
+    openTaskLog(data.task.id);
+  } catch (err) { toast("error", t("common.error"), err.message); }
+}
+
+async function exportProfile(id) {
+  try {
+    const data = await api(`/api/profiles/${id}/export`, { method: "POST", body: {} });
+    trackTask(data.task);
+    toast("success", t("backups.export_started"));
+  } catch (err) { toast("error", t("common.error"), err.message); }
+}
+
+function showLogs(id) {
+  openLiveLog({
+    title: t("profiles.logs_title"),
+    emptyText: t("profiles.logs_empty"),
+    load: async () => {
+      const data = await api(`/api/profiles/${id}/logs?lines=400`);
+      return data.log || "";
+    },
+    active: () => true,
+  });
+}
+
+/* ============================================================ profile modal */
+async function openProfileModal(profile = null) {
+  const editing = !!profile;
+  const draft = {
+    loader: profile ? profile.loader || "vanilla" : "vanilla",
+    mc: profile ? profile.mc_version : "",
+  };
+  const memory = (profile && profile.memory) || { inherit: true, xms: "", xmx: "", jvm_args: "" };
+  const windowCfg = (profile && profile.window) || { inherit: true, width: 0, height: 0 };
+
+  openModal({
+    title: editing ? t("profiles.edit_title") : t("profiles.new_title"),
+    wide: true,
+    body: `
+      <form id="profileForm" autocomplete="off">
+        <div class="field">
+          <label>${esc(t("profiles.field_name"))}</label>
+          <input class="input" name="name" required maxlength="80" placeholder="${esc(t("profiles.field_name_ph"))}" value="${esc(profile ? profile.name : "")}">
+        </div>
+        <div class="row">
+          <div class="field">
+            <label>${esc(t("profiles.field_mc"))}</label>
+            <select class="select" name="mc_version" id="mcSelect"><option>${esc(t("common.loading"))}</option></select>
+          </div>
+          <div class="field">
+            <label>${esc(t("profiles.field_loader"))}</label>
+            <div class="segmented" id="loaderSeg">
+              ${["vanilla", "fabric", "forge", "neoforge"].map((key) => `
+                <button type="button" data-loader="${key}" class="${draft.loader === key ? "active" : ""}">${esc(loaderLabel(key))}</button>`).join("")}
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <label>${esc(t("profiles.field_loader_version"))}</label>
+          <select class="select" name="loader_version" id="loaderSelect" disabled><option value="">—</option></select>
+          <div class="hint" id="loaderHint"></div>
+        </div>
+        <div class="divider"></div>
+        <div class="field">
+          <label class="check"><input type="checkbox" name="mem_inherit" id="memInherit" ${memory.inherit ? "checked" : ""}> ${esc(t("profiles.field_inherit"))} — ${esc(t("profiles.field_memory"))}</label>
+        </div>
+        <div class="row" id="memRow" ${memory.inherit ? 'style="opacity:.5"' : ""}>
+          <div class="field"><label>${esc(t("profiles.field_xms"))}</label><input class="input" name="xms" placeholder="2G" value="${esc(memory.xms || "")}"></div>
+          <div class="field"><label>${esc(t("profiles.field_xmx"))}</label><input class="input" name="xmx" placeholder="4G" value="${esc(memory.xmx || "")}"></div>
+        </div>
+        <div class="field">
+          <label>${esc(t("profiles.field_jvm"))} <span class="tiny muted">(${esc(t("common.optional"))})</span></label>
+          <textarea class="textarea" name="jvm_args" placeholder="-XX:+UseG1GC">${esc(memory.jvm_args || "")}</textarea>
+          <div class="hint">${esc(t("profiles.field_memory_hint"))}</div>
+        </div>
+        <div class="field">
+          <label class="check"><input type="checkbox" name="win_inherit" id="winInherit" ${windowCfg.inherit ? "checked" : ""}> ${esc(t("profiles.field_inherit"))} — ${esc(t("profiles.field_resolution"))}</label>
+        </div>
+        <div class="row" id="winRow" ${windowCfg.inherit ? 'style="opacity:.5"' : ""}>
+          <div class="field"><label>${esc(t("profiles.field_width"))}</label><input class="input" name="width" type="number" min="0" max="10000" value="${esc(windowCfg.width || "")}"></div>
+          <div class="field"><label>${esc(t("profiles.field_height"))}</label><input class="input" name="height" type="number" min="0" max="10000" value="${esc(windowCfg.height || "")}"></div>
+        </div>
+      </form>`,
+    footer: `
+      <button class="btn" data-modal-close>${esc(t("common.cancel"))}</button>
+      <button class="btn btn-primary" id="saveProfileBtn">${esc(editing ? t("common.save") : t("profiles.create_and_install"))}</button>`,
+    onMount(root, close) {
+      const form = qs("#profileForm", root);
+      const mcSelect = qs("#mcSelect", root);
+      const loaderSelect = qs("#loaderSelect", root);
+      const loaderHint = qs("#loaderHint", root);
+      const seg = qs("#loaderSeg", root);
+
+      const syncMemory = () => {
+        const inherit = qs("#memInherit", root).checked;
+        qs("#memRow", root).style.opacity = inherit ? "0.5" : "1";
+        qsa("input", qs("#memRow", root)).forEach((i) => (i.disabled = inherit));
+      };
+      const syncWindow = () => {
+        const inherit = qs("#winInherit", root).checked;
+        qs("#winRow", root).style.opacity = inherit ? "0.5" : "1";
+        qsa("input", qs("#winRow", root)).forEach((i) => (i.disabled = inherit));
+      };
+      qs("#memInherit", root).addEventListener("change", syncMemory);
+      qs("#winInherit", root).addEventListener("change", syncWindow);
+      syncMemory();
+      syncWindow();
+
+      loadVersions().then((versions) => {
+        mcSelect.innerHTML = versions.map((v) => `<option value="${esc(v.id)}">${esc(v.id)}</option>`).join("");
+        if (draft.mc) mcSelect.value = draft.mc;
+        draft.mc = mcSelect.value;
+        loadLoaderVersions();
+      }).catch((err) => {
+        mcSelect.innerHTML = `<option value="">${esc(t("common.error"))}</option>`;
+        loaderHint.textContent = err.message;
+      });
+
+      mcSelect.addEventListener("change", () => {
+        draft.mc = mcSelect.value;
+        loadLoaderVersions();
+      });
+
+      qsa("[data-loader]", seg).forEach((btn) => {
+        btn.addEventListener("click", () => {
+          draft.loader = btn.dataset.loader;
+          qsa("[data-loader]", seg).forEach((b) => b.classList.toggle("active", b === btn));
+          loadLoaderVersions();
+        });
+      });
+
+      let requestId = 0;
+      async function loadLoaderVersions() {
+        requestId += 1;
+        const myRequest = requestId;
+        const loader = draft.loader;
+        const mc = draft.mc;
+        loaderSelect.innerHTML = "";
+        loaderSelect.disabled = true;
+        if (loader === "vanilla" || !mc) {
+          loaderSelect.innerHTML = `<option value="">—</option>`;
+          loaderHint.textContent = "";
+          return;
+        }
+        loaderHint.textContent = t("loader.loading");
+        try {
+          const data = await api(`/api/loaders?mc=${encodeURIComponent(mc)}&loader=${encodeURIComponent(loader)}`);
+          if (myRequest !== requestId) return;
+          const versions = data.versions || [];
+          if (!versions.length) {
+            loaderHint.textContent = t("loader.no_versions");
+            loaderSelect.innerHTML = `<option value="">—</option>`;
+            return;
+          }
+          const recommended = (data.promotions && data.promotions.recommended) || "";
+          loaderSelect.innerHTML = versions.map((item) => {
+            const marks = [];
+            if (item.id === recommended) marks.push(t("loader.recommended"));
+            if (item.stable) marks.push(t("loader.latest"));
+            return `<option value="${esc(item.version)}">${esc(item.version)}${marks.length ? ` — ${esc([...new Set(marks)].join(", "))}` : ""}</option>`;
+          }).join("");
+          const preferred = (profile && profile.loader === loader && profile.mc_version === mc && profile.loader_version)
+            || (recommended && versions.some((v) => v.version === recommended) ? recommended : "")
+            || (versions.find((v) => v.stable) || versions[0]).version;
+          if (preferred) loaderSelect.value = preferred;
+          loaderSelect.disabled = false;
+          loaderHint.textContent = t("mods.dependencies_note");
+        } catch (err) {
+          if (myRequest !== requestId) return;
+          loaderHint.textContent = err.message;
+          loaderSelect.innerHTML = `<option value="">—</option>`;
+        }
+      }
+
+      const saveBtn = qs("#saveProfileBtn", root);
+      saveBtn.addEventListener("click", async () => {
+        const data = new FormData(form);
+        const payload = {
+          name: String(data.get("name") || "").trim(),
+          mc_version: String(data.get("mc_version") || ""),
+          loader: draft.loader,
+          loader_version: draft.loader === "vanilla" ? "" : String(data.get("loader_version") || ""),
+          memory: {
+            inherit: !!data.get("mem_inherit"),
+            xms: String(data.get("xms") || ""),
+            xmx: String(data.get("xmx") || ""),
+            jvm_args: String(data.get("jvm_args") || ""),
+          },
+          window: {
+            inherit: !!data.get("win_inherit"),
+            width: Number(data.get("width") || 0),
+            height: Number(data.get("height") || 0),
+          },
+        };
+        if (!payload.name) { toast("error", t("common.error"), t("profiles.field_name")); return; }
+        if (!payload.mc_version) { toast("error", t("common.error"), t("profiles.field_mc")); return; }
+        if (payload.loader !== "vanilla" && !payload.loader_version) {
+          toast("error", t("common.error"), t("profiles.field_loader_version"));
+          return;
+        }
+        saveBtn.disabled = true;
+        let newTaskId = null;
+        try {
+          if (editing) {
+            await api(`/api/profiles/${profile.id}`, { method: "PUT", body: payload });
+            toast("success", t("profiles.saved"), payload.name);
+          } else {
+            const result = await api("/api/profiles", { method: "POST", body: payload });
+            if (result.task) {
+              trackTask(result.task);
+              newTaskId = result.task.id;
+            }
+            toast("success", t("profiles.created"), payload.name);
+          }
+          close();
+          if (newTaskId) openTaskLog(newTaskId);
+          refreshProfiles();
+        } catch (err) {
+          toast("error", t("common.error"), err.message);
+          saveBtn.disabled = false;
+        }
+      });
+    },
+  });
+}
+
+/* ================================================================== mods */
+function currentModsProfile() {
+  return (S.profiles || []).find((p) => p.id === S.mods.profileId) || null;
+}
+
+function renderMods(host) {
+  const profile = currentModsProfile();
+  if (!profile && S.profiles.length) S.mods.profileId = S.profiles[0].id;
+  host.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h1>${esc(t("mods.title"))}</h1>
+        <p class="sub">${esc(t("mods.subtitle"))}</p>
+      </div>
+      <div class="head-actions">
+        <div class="segmented" id="providerSeg">
+          <button data-provider="modrinth" class="${S.mods.provider === "modrinth" ? "active" : ""}">${esc(t("mods.source.modrinth"))}</button>
+          <button data-provider="curseforge" class="${S.mods.provider === "curseforge" ? "active" : ""}">${esc(t("mods.source.curseforge"))}</button>
+        </div>
+      </div>
+    </div>
+    ${S.profiles.length ? `
+      <div class="mods-toolbar">
+        <div class="field" style="margin:0;min-width:200px">
+          <label>${esc(t("mods.profile"))}</label>
+          <select class="select" id="modsProfile"><option value="">${esc(t("mods.select_profile"))}</option>
+            ${S.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === S.mods.profileId ? "selected" : ""}>${esc(p.name)} · ${esc(p.mc_version)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="segmented" id="kindSeg">
+          <button data-kind="mod" class="${S.mods.kind === "mod" ? "active" : ""}">${esc(t("mods.kind.mod"))}</button>
+          <button data-kind="resourcepack" class="${S.mods.kind === "resourcepack" ? "active" : ""}">${esc(t("mods.kind.resourcepack"))}</button>
+          <button data-kind="shader" class="${S.mods.kind === "shader" ? "active" : ""}">${esc(t("mods.kind.shader"))}</button>
+        </div>
+        <div class="search">
+          <input class="input" id="modsQuery" placeholder="${esc(t("mods.search_ph"))}" value="${esc(S.mods.query)}">
+          <button class="btn btn-primary" id="modsSearchBtn">${svg("search", 16)} ${esc(t("mods.search_btn"))}</button>
+        </div>
+        <button class="btn btn-icon" id="modsReload" title="${esc(t("common.refresh"))}">${svg("refresh", 16)}</button>
+      </div>
+      ${S.mods.provider === "curseforge" && !S.boot.config.curseforge_api_key_set ? `<div class="hint" style="margin-bottom:12px">${esc(t("mods.cf_key_hint"))} <button class="link-btn" id="goSettings">${esc(t("nav.settings"))}</button></div>` : ""}
+      <div id="modsResults">${renderModResults()}</div>
+      <div class="section-gap"></div>
+      <div class="card">
+        <div class="card-title"><span>${esc(t("mods.installed"))}</span><span class="badge">${S.mods.installed.length}</span></div>
+        <div id="installedBox">${renderInstalled()}</div>
+      </div>` : `
+      <div class="empty">
+        <div class="empty-icon">${svg("package", 34)}</div>
+        <h3>${esc(t("profiles.empty"))}</h3>
+        <p>${esc(t("profiles.empty_hint"))}</p>
+        <button class="btn btn-primary" id="modsGoProfiles">${esc(t("nav.profiles"))}</button>
+      </div>`}`;
+
+  el("modsGoProfiles")?.addEventListener("click", () => navigate("profiles"));
+
+  el("providerSeg") && qsa("button", el("providerSeg")).forEach((btn) => {
+    btn.addEventListener("click", () => {
+      S.mods.provider = btn.dataset.provider;
+      qsa("button", el("providerSeg")).forEach((b) => b.classList.toggle("active", b === btn));
+      renderView();
+      if (S.mods.query) doSearch(true);
+    });
+  });
+  el("kindSeg") && qsa("button", el("kindSeg")).forEach((btn) => {
+    btn.addEventListener("click", () => {
+      S.mods.kind = btn.dataset.kind;
+      qsa("button", el("kindSeg")).forEach((b) => b.classList.toggle("active", b === btn));
+      renderView();
+      if (S.mods.query) doSearch(true);
+    });
+  });
+  el("modsProfile")?.addEventListener("change", (event) => {
+    S.mods.profileId = event.target.value;
+    loadInstalled(S.mods.profileId);
+  });
+  el("modsSearchBtn")?.addEventListener("click", () => doSearch(true));
+  el("modsQuery")?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") doSearch(true);
+  });
+  el("modsReload")?.addEventListener("click", () => {
+    renderView();
+    loadInstalled(S.mods.profileId);
+    if (S.mods.query) doSearch(true);
+  });
+  el("goSettings")?.addEventListener("click", () => navigate("settings"));
+
+  bindModActions(host);
+  if (S.mods.profileId) loadInstalled(S.mods.profileId);
+}
+
+function renderModResults() {
+  if (S.mods.loading) {
+    return `<div class="empty" style="padding:34px"><span class="spin"></span><p style="margin-top:10px">${esc(t("common.loading"))}</p></div>`;
+  }
+  if (!S.mods.hits.length) {
+    return `<div class="empty" style="padding:34px"><div class="empty-icon">${svg("search", 30)}</div><p>${esc(S.mods.query ? t("mods.no_results") : t("mods.search_ph"))}</p></div>`;
+  }
+  return `
+    <div class="result-list">${S.mods.hits.map((item) => `
+      <div class="mod-card">
+        <div class="mod-icon">${item.icon ? `<img src="${esc(item.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : svg("package", 22)}</div>
+        <div class="mod-body">
+          <div class="mod-title">${esc(item.name)} ${S.mods.kind === "mod" ? "" : `<span class="badge">${esc(item.provider)}</span>`}</div>
+          <div class="mod-desc">${esc(item.description || "")}</div>
+          <div class="mod-tags">
+            <span>${Number(item.downloads || 0).toLocaleString()} ${esc(t("mods.downloads"))}</span>
+            ${item.author ? `<span>· ${esc(t("mods.by_author"))} ${esc(item.author)}</span>` : ""}
+          </div>
+          <div class="mod-foot">
+            <span class="tiny muted">${esc((item.categories || []).slice(0, 3).join(", "))}</span>
+            <button class="btn btn-sm btn-primary" data-install-mod="${esc(item.id)}" data-name="${esc(item.name)}">${svg("download", 14)} ${esc(t("mods.install"))}</button>
+          </div>
+        </div>
+      </div>`).join("")}</div>
+    ${S.mods.hits.length < S.mods.total ? `<div style="text-align:center;margin-top:14px"><button class="btn" id="modsMore">${esc(t("mods.more"))}</button></div>` : ""}`;
+}
+
+async function doSearch(reset = true) {
+  const profile = currentModsProfile();
+  if (!profile) {
+    toast("error", t("error.no_profile"), t("mods.select_profile"));
+    return;
+  }
+  const input = el("modsQuery");
+  if (input) S.mods.query = input.value.trim();
+  if (reset) {
+    S.mods.offset = 0;
+    S.mods.hits = [];
+  }
+  S.mods.loading = true;
+  const box = el("modsResults");
+  if (box) box.innerHTML = renderModResults();
+  try {
+    const params = new URLSearchParams({
+      provider: S.mods.provider,
+      kind: S.mods.kind,
+      q: S.mods.query,
+      mc: profile.mc_version || "",
+      loader: profile.loader || "vanilla",
+      offset: String(S.mods.offset),
+      limit: "24",
+    });
+    const data = await api(`/api/mods/search?${params.toString()}`);
+    S.mods.hits = reset ? data.hits : S.mods.hits.concat(data.hits);
+    S.mods.total = data.total || S.mods.hits.length;
+    S.mods.offset = S.mods.hits.length;
+  } catch (err) {
+    S.mods.hits = [];
+    toast("error", t("common.error"), err.message);
+  }
+  S.mods.loading = false;
+  if (el("modsResults")) {
+    el("modsResults").innerHTML = renderModResults();
+    bindModActions(el("modsResults"));
+    el("modsMore")?.addEventListener("click", () => doSearch(false));
+  }
+}
+
+function renderInstalled() {
+  if (!S.mods.installed.length) {
+    return `<p class="muted" style="font-size:12.5px">${esc(t("mods.installed_empty"))}</p>`;
+  }
+  return `
+    <table class="installed-table">
+      <thead><tr>
+        <th>${esc(t("common.name"))}</th>
+        <th>${esc(t("mods.folder"))}</th>
+        <th>${esc(t("common.size"))}</th>
+        <th></th>
+      </tr></thead>
+      <tbody>${S.mods.installed.map((item) => `
+        <tr>
+          <td><div style="font-weight:600">${esc(item.name)}</div><div class="filename muted">${esc(item.filename)}</div></td>
+          <td><span class="badge">${esc(item.folder)}</span></td>
+          <td class="muted">${esc(fmtSize(item.size))}</td>
+          <td style="text-align:right"><button class="btn btn-sm btn-danger" data-remove-mod="${esc(item.file)}" data-name="${esc(item.name)}">${esc(t("mods.remove"))}</button></td>
+        </tr>`).join("")}</tbody>
+    </table>`;
+}
+
+function bindModActions(root) {
+  qsa("[data-install-mod]", root).forEach((btn) => {
+    btn.addEventListener("click", () => installMod(btn.dataset.installMod, btn.dataset.name));
+  });
+}
+
+async function installMod(projectId, name) {
+  const profile = currentModsProfile();
+  if (!profile) return;
+  try {
+    const data = await api(`/api/profiles/${profile.id}/mods/install`, {
+      method: "POST",
+      body: { provider: S.mods.provider, project_id: projectId, kind: S.mods.kind },
+    });
+    trackTask(data.task);
+    toast("success", t("mods.install_started"), name);
+  } catch (err) {
+    toast("error", t("common.error"), err.message);
+  }
+}
+
+async function loadInstalled(profileId) {
+  if (!profileId) return;
+  try {
+    const data = await api(`/api/profiles/${profileId}/mods`);
+    if (S.mods.profileId !== profileId) return;
+    S.mods.installed = data.mods || [];
+    const box = el("installedBox");
+    if (box) {
+      box.innerHTML = renderInstalled();
+      qsa("[data-remove-mod]", box).forEach((btn) => {
+        btn.addEventListener("click", () => {
+          confirmDialog(t("mods.remove_confirm", { name: btn.dataset.name }), async () => {
+            try {
+              await api(`/api/profiles/${profileId}/mods`, {
+                method: "DELETE",
+                body: { file: btn.dataset.removeMod },
+              });
+              toast("success", t("mods.removed"));
+              loadInstalled(profileId);
+            } catch (err) { toast("error", t("common.error"), err.message); }
+          });
+        });
+      });
+    }
+  } catch (err) { /* ignore */ }
+}
+
+function renderModsProfileSelect() {
+  const select = el("modsProfile");
+  if (!select) return;
+  select.innerHTML = `<option value="">${esc(t("mods.select_profile"))}</option>` +
+    S.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === S.mods.profileId ? "selected" : ""}>${esc(p.name)} · ${esc(p.mc_version)}</option>`).join("");
+}
+
+/* ================================================================== accounts */
+function currentAccount() {
+  const accounts = S.accounts || [];
+  return accounts.find((account) => account.selected) || accounts[0] || null;
+}
+
+function accountAvatar(account, extra = "") {
+  const isMsa = account.type === "msa";
+  const letter = esc((account.username || "?").slice(0, 1).toUpperCase());
+  const img = account.id
+    ? `<img class="avatar-img" alt="" loading="lazy" decoding="async" src="/api/accounts/${encodeURIComponent(account.id)}/avatar">`
+    : "";
+  return `<span class="avatar ${isMsa ? "msa" : ""} ${extra}">
+    <span class="avatar-letter">${letter}</span>${img}
+  </span>`;
+}
+
+function renderBrandAccount() {
+  const mark = el("brandMark");
+  if (!mark) return;
+  const account = currentAccount();
+  const name = account ? account.username : t("accounts.guest_name");
+  const letter = (name || "?").slice(0, 1).toUpperCase();
+  mark.className = `brand-mark ${account ? (account.type === "msa" ? "msa" : "") : "guest"}`.trim();
+  mark.innerHTML = `<span class="brand-letter">${esc(letter)}</span>` +
+    (account ? `<img class="brand-avatar" alt="" src="/api/accounts/${encodeURIComponent(account.id)}/avatar">` : "");
+  mark.title = t("accounts.switch_current", { name });
+  mark.setAttribute("aria-label", mark.title);
+  const nameNode = el("brandName");
+  if (nameNode) nameNode.textContent = name;
+  const img = qs(".brand-avatar", mark);
+  if (img) img.addEventListener("error", () => img.remove());
+}
+
+function openAccountSwitcher() {
+  const accounts = S.accounts || [];
+  const rows = accounts.map((account) => `
+    <button class="account-pick ${account.selected ? "active" : ""}" data-pick="${esc(account.id)}">
+      ${accountAvatar(account, "sm")}
+      <span class="account-pick-text">
+        <strong>${esc(account.username)}</strong>
+        <span>${esc(t(`accounts.type.${account.type}`))}</span>
+      </span>
+      ${account.selected ? `<span class="badge green">${esc(t("accounts.selected"))}</span>` : `<span class="pick-arrow">→</span>`}
+    </button>`).join("");
+  openModal({
+    title: t("accounts.switch"),
+    narrow: true,
+    body: accounts.length
+      ? `<div class="account-picker">${rows}</div>
+         <p class="hint" style="margin-top:12px">${esc(t("accounts.switch_hint"))}</p>`
+      : `<p class="hint">${esc(t("accounts.guest_note"))}</p>`,
+    footer: `<button class="btn" data-modal-close>${esc(t("common.cancel"))}</button>
+             <button class="btn btn-primary" id="manageAccountsBtn">${esc(t("accounts.manage"))}</button>`,
+    onMount(root, close) {
+      qsa("[data-pick]", root).forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            const data = await api(`/api/accounts/${encodeURIComponent(btn.dataset.pick)}/select`, { method: "POST" });
+            S.accounts = data.accounts || [];
+            renderBrandAccount();
+            close();
+            if (S.view === "accounts") renderView();
+            toast("success", t("accounts.selected"));
+          } catch (err) { toast("error", t("common.error"), err.message); }
+        });
+      });
+      qs("#manageAccountsBtn", root).addEventListener("click", () => {
+        close();
+        navigate("accounts");
+      });
+      qsa(".avatar-img", root).forEach((img) => {
+        img.addEventListener("error", () => img.remove());
+      });
+    },
+  });
+}
+
+function renderAccounts(host) {
+  const accounts = S.accounts || [];
+  const account = currentAccount();
+  const previewName = account ? account.username : t("accounts.guest_name");
+  const previewType = account ? t(`accounts.type.${account.type}`) : t("accounts.preview_guest");
+  host.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h1>${esc(t("accounts.title"))}</h1>
+        <p class="sub">${esc(t("accounts.subtitle"))}</p>
+      </div>
+    </div>
+    <div class="accounts-top">
+      <div class="accounts-left">
+        <div class="card">
+          <div class="card-title">${esc(t("accounts.offline"))}</div>
+          <div class="field">
+            <label>${esc(t("accounts.offline_name"))}</label>
+            <input class="input" id="offlineName" maxlength="16" placeholder="${esc(t("accounts.offline_ph"))}">
+          </div>
+          <button class="btn btn-primary" id="addOfflineBtn">${svg("plus", 16)} ${esc(t("accounts.add_offline"))}</button>
+          <p class="hint mt">${esc(t("accounts.guest_note"))}</p>
+        </div>
+        <div class="card">
+          <div class="card-title">${esc(t("accounts.microsoft"))}</div>
+          <p class="hint" style="margin-bottom:14px">${esc(t("accounts.microsoft_hint"))}</p>
+          <button class="btn btn-violet" id="msLoginBtn">${svg("user", 16)} ${esc(t("accounts.microsoft_start"))}</button>
+        </div>
+      </div>
+      <div class="card skin-card">
+        <div class="card-title">
+          <span>${esc(t("accounts.preview_title"))}</span>
+          <span class="badge green">${esc(t("accounts.preview_current"))}</span>
+        </div>
+        <div class="skin-stage" id="skinStage">
+          <canvas id="skinCanvas"></canvas>
+          <div class="skin-fallback" id="skinFallback" hidden>${esc(t("accounts.preview_unavailable"))}</div>
+        </div>
+        <div class="skin-meta">
+          <div class="skin-who">
+            <strong>${esc(previewName)}</strong>
+            <span>${esc(previewType)}</span>
+          </div>
+          <span class="badge" id="capeBadge">${esc(t("accounts.preview_checking"))}</span>
+        </div>
+        <p class="hint">${esc(t("accounts.preview_hint"))}</p>
+      </div>
+    </div>
+    <div class="section-gap"></div>
+    <div class="card">
+      <div class="card-title"><span>${esc(t("nav.accounts"))}</span><span class="badge">${accounts.length}</span></div>
+      ${accounts.length ? `<div class="account-list">${accounts.map(accountRow).join("")}</div>` : `<p class="muted" style="font-size:12.5px">${esc(t("accounts.no_accounts"))}</p>`}
+    </div>`;
+
+  el("addOfflineBtn")?.addEventListener("click", async () => {
+    const name = (el("offlineName")?.value || "").trim();
+    try {
+      await api("/api/accounts/offline", { method: "POST", body: { username: name } });
+      toast("success", t("accounts.added"), name);
+      refreshAccounts();
+      refreshBootstrapAccounts();
+    } catch (err) { toast("error", t("common.error"), err.message); }
+  });
+
+  el("msLoginBtn")?.addEventListener("click", startMicrosoftLogin);
+
+  qsa("[data-account-action]", host).forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.id;
+      if (btn.dataset.accountAction === "select") {
+        try {
+          const data = await api(`/api/accounts/${id}/select`, { method: "POST" });
+          S.accounts = data.accounts;
+          renderBrandAccount();
+          renderView();
+          toast("success", t("accounts.selected"));
+        } catch (err) { toast("error", t("common.error"), err.message); }
+      }
+      if (btn.dataset.accountAction === "remove") {
+        confirmDialog(t("accounts.remove_confirm", { name: btn.dataset.name }), async () => {
+          try {
+            const data = await api(`/api/accounts/${id}`, { method: "DELETE" });
+            S.accounts = data.accounts;
+            renderBrandAccount();
+            renderView();
+            toast("success", t("accounts.removed"));
+          } catch (err) { toast("error", t("common.error"), err.message); }
+        });
+      }
+    });
+  });
+  qsa(".avatar-img", host).forEach((img) => {
+    img.addEventListener("error", () => img.remove());
+  });
+  mountSkinPreview();
+}
+
+/* ------------------------------------------------------------ 3D skin preview */
+function disposeSkinPreview() {
+  const preview = S.skinPreview;
+  if (!preview) return;
+  S.skinPreview = null;
+  try { preview.observer.disconnect(); } catch (err) { /* ignore */ }
+  try { preview.viewer.dispose(); } catch (err) { /* ignore */ }
+}
+
+async function textureAvailable(url) {
+  try {
+    const res = await fetch(url, { cache: "force-cache" });
+    return res.ok;
+  } catch (err) {
+    return false;
+  }
+}
+
+async function mountSkinPreview() {
+  const canvas = el("skinCanvas");
+  const stage = el("skinStage");
+  if (!canvas || !stage) return;
+
+  const fail = () => {
+    const fallback = el("skinFallback");
+    if (fallback) fallback.hidden = false;
+    canvas.style.display = "none";
+    const badge = el("capeBadge");
+    if (badge) badge.textContent = t("accounts.preview_no_cape");
+  };
+
+  if (typeof skinview3d === "undefined" || !window.WebGLRenderingContext) {
+    fail();
+    return;
+  }
+
+  const account = currentAccount();
+  const skinUrl = account
+    ? `/api/accounts/${encodeURIComponent(account.id)}/skin`
+    : "/static/vendor/default.png";
+  const capeUrl = account
+    ? `/api/accounts/${encodeURIComponent(account.id)}/cape`
+    : null;
+  const [skinOk, capeOk] = await Promise.all([
+    textureAvailable(skinUrl),
+    capeUrl ? textureAvailable(capeUrl) : Promise.resolve(false),
+  ]);
+  if (S.view !== "accounts" || !canvas.isConnected) return;
+
+  const width = Math.max(200, Math.round(stage.clientWidth || 320));
+  const height = Math.max(240, Math.round(stage.clientHeight || 320));
+  let viewer;
+  try {
+    viewer = new skinview3d.SkinViewer({
+      canvas,
+      width,
+      height,
+      skin: skinOk ? skinUrl : "/static/vendor/default.png",
+      cape: capeOk ? capeUrl : undefined,
+      model: "auto-detect",
+      zoom: 0.82,
+      fov: 40,
+      background: null,
+      animation: new skinview3d.IdleAnimation(),
+    });
+  } catch (err) {
+    fail();
+    return;
+  }
+
+  viewer.autoRotate = true;
+  viewer.autoRotateSpeed = 0.7;
+  const badge = el("capeBadge");
+  if (badge) {
+    badge.textContent = t(capeOk ? "accounts.preview_cape" : "accounts.preview_no_cape");
+    badge.className = `badge ${capeOk ? "green" : ""}`.trim();
+  }
+  const observer = new ResizeObserver(() => {
+    if (!canvas.isConnected) return;
+    viewer.width = Math.max(200, Math.round(stage.clientWidth || width));
+    viewer.height = Math.max(240, Math.round(stage.clientHeight || height));
+  });
+  observer.observe(stage);
+  S.skinPreview = { viewer, observer };
+}
+
+function accountRow(account) {
+  const isMsa = account.type === "msa";
+  return `
+    <div class="account-row ${account.selected ? "selected" : ""}">
+      ${accountAvatar(account)}
+      <div class="account-info">
+        <strong>${esc(account.username)} <span class="badge ${isMsa ? "violet" : ""}">${esc(t(`accounts.type.${account.type}`))}</span></strong>
+        <span>${esc(t("accounts.uuid"))}: ${esc(account.uuid || "—")}${account.expires_at && isMsa ? ` · ${esc(t("accounts.expires"))} ${esc(fmtDate(account.expires_at))}` : ""}</span>
+      </div>
+      ${account.selected ? `<span class="badge green">${esc(t("accounts.selected"))}</span>` : `<button class="btn btn-sm" data-account-action="select" data-id="${esc(account.id)}">${esc(t("accounts.select"))}</button>`}
+      <button class="btn btn-sm btn-danger" data-account-action="remove" data-id="${esc(account.id)}" data-name="${esc(account.username)}">${esc(t("accounts.remove"))}</button>
+    </div>`;
+}
+
+async function refreshBootstrapAccounts() {
+  try {
+    const data = await api("/api/bootstrap");
+    S.boot = data;
+    S.accounts = data.accounts || [];
+    renderBrandAccount();
+  } catch (err) { /* ignore */ }
+}
+
+async function startMicrosoftLogin() {
+  try {
+    const data = await api("/api/accounts/microsoft", { method: "POST" });
+    openModal({
+      title: t("accounts.device_title"),
+      narrow: true,
+      body: `
+        <div class="device-box">
+          <p class="hint">${esc(t("accounts.device_hint"))}</p>
+          <div class="device-code">${esc(data.user_code)}</div>
+          <a class="btn btn-sm" href="${esc(data.verification_uri)}" target="_blank" rel="noreferrer">${svg("external", 14)} ${esc(t("accounts.device_open"))}</a>
+          <div id="msStatus" class="muted" style="font-size:12px"><span class="spin"></span> ${esc(t("accounts.waiting"))}</div>
+        </div>`,
+    });
+    const task = { ...data.task, user_code: data.user_code };
+    trackTask(task);
+    const timer = setInterval(() => {
+      const current = S.tasks.get(task.id);
+      if (!current) return;
+      if (current.status === "done") {
+        clearInterval(timer);
+        closeModal();
+        refreshAccounts();
+        toast("success", t("accounts.auth_success"), (current.result && current.result.username) || "");
+      } else if (current.status === "error") {
+        clearInterval(timer);
+        closeModal();
+        toast("error", t("accounts.auth_failed"), current.error || "");
+      } else {
+        const node = el("msStatus");
+        if (node) node.innerHTML = `<span class="spin"></span> ${esc(t(current.stage ? `stage.${current.stage}` : "accounts.waiting"))}`;
+      }
+    }, 900);
+  } catch (err) {
+    toast("error", t("accounts.auth_failed"), err.message);
+  }
+}
+
+/* ================================================================== settings */
+function normalizeMirror(value) {
+  return String(value || "").trim().replace(/\/+$/, "");
+}
+
+function mirrorLabel(item) {
+  const key = `settings.mirror_${item.id}`;
+  const translated = t(key);
+  return translated === key ? (item.name || item.url) : translated;
+}
+
+function renderSettings(host) {
+  const config = (S.boot && S.boot.config) || {};
+  const memory = config.memory || {};
+  const windowCfg = config.window || {};
+  const downloads = config.downloads || {};
+  const network = config.network || {};
+  const updates = config.updates || {};
+  const updateInfo = (S.boot && S.boot.update) || {};
+  const mirrors = (S.boot && S.boot.mirrors) || [];
+  const configuredMirror = normalizeMirror(
+    network.mirror || (mirrors[0] && mirrors[0].url) || "https://api.millida.net/v2"
+  );
+  const activeMirror = mirrors.find((item) => normalizeMirror(item.url) === configuredMirror);
+  host.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h1>${esc(t("settings.title"))}</h1>
+        <p class="sub">${esc(t("settings.subtitle"))}</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn btn-primary" id="saveSettings">${svg("check", 16)} ${esc(t("common.save"))}</button>
+      </div>
+    </div>
+    <form id="settingsForm">
+      <div class="settings-grid">
+        <div class="card">
+          <div class="card-title">${esc(t("settings.language"))}</div>
+          <div class="field">
+            <select class="select" name="language">
+              ${(S.boot.languages || []).map((l) => `<option value="${esc(l.code)}" ${l.code === S.lang ? "selected" : ""}>${esc(l.native)} (${esc(l.code)})</option>`).join("")}
+            </select>
+            <div class="hint">${esc(t("settings.language_hint"))}</div>
+          </div>
+          <div class="field">
+            <label>${esc(t("settings.root"))}</label>
+            <div class="kv"><span>ROOT_DIR</span><span class="filename">${esc((S.boot.app && S.boot.app.root) || "")}</span></div>
+            <button type="button" class="btn btn-sm" id="openRootBtn">${svg("folder", 14)} ${esc(t("common.open_folder"))}</button>
+            <div class="hint">${esc(t("settings.root_hint"))}</div>
+          </div>
+          <div class="field">
+            <button type="button" class="btn btn-sm" id="reloadLocales">${svg("refresh", 14)} ${esc(t("settings.reload_locales"))}</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">${esc(t("settings.memory"))}</div>
+          <div class="row">
+            <div class="field"><label>${esc(t("settings.xms"))}</label><input class="input" name="xms" value="${esc(memory.xms || "2G")}"></div>
+            <div class="field"><label>${esc(t("settings.xmx"))}</label><input class="input" name="xmx" value="${esc(memory.xmx || "4G")}"></div>
+          </div>
+          <div class="field">
+            <label>${esc(t("settings.jvm_args"))}</label>
+            <textarea class="textarea" name="jvm_args">${esc(memory.jvm_args || "")}</textarea>
+          </div>
+          <div class="card-title" style="margin-top:6px">${esc(t("settings.window"))}</div>
+          <div class="row">
+            <div class="field"><label>${esc(t("settings.width"))}</label><input class="input" type="number" name="width" min="0" max="10000" value="${esc(windowCfg.width || 0)}"></div>
+            <div class="field"><label>${esc(t("settings.height"))}</label><input class="input" type="number" name="height" min="0" max="10000" value="${esc(windowCfg.height || 0)}"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">${esc(t("settings.downloads"))}</div>
+          <div class="row">
+            <div class="field"><label>${esc(t("settings.concurrency"))}</label><input class="input" type="number" name="concurrency" min="1" max="16" value="${esc(downloads.concurrency || 8)}"></div>
+            <div class="field"><label>${esc(t("settings.retries"))}</label><input class="input" type="number" name="retries" min="1" max="6" value="${esc(downloads.retries || 3)}"></div>
+          </div>
+          <div class="divider"></div>
+          <div class="card-title">${esc(t("settings.java"))}</div>
+          <div class="field">
+            <label>${esc(t("settings.java_path"))}</label>
+            <input class="input" name="java_path" value="${esc(config.java_path || "")}" placeholder="runtimes/java-21/bin/javaw.exe">
+            <div class="hint">${esc(t("settings.java_hint"))}</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">${esc(t("settings.network"))}</div>
+          <div class="field">
+            <label>${esc(t("settings.source"))}</label>
+            <select class="select" name="download_source" id="downloadSource">
+              <option value="official" ${(network.download_source || "official") === "official" ? "selected" : ""}>${esc(t("settings.source_official"))}</option>
+              <option value="auto" ${network.download_source === "auto" ? "selected" : ""}>${esc(t("settings.source_auto"))}</option>
+              <option value="mirror" ${network.download_source === "mirror" ? "selected" : ""}>${esc(t("settings.source_mirror"))}</option>
+            </select>
+            <div class="hint" id="sourceHint">${esc(t("settings.source_hint"))}</div>
+          </div>
+          <div class="field">
+            <label>${esc(t("settings.mirror_preset"))}</label>
+            <select class="select" id="mirrorPreset">
+              ${mirrors.map((item) => `<option value="${esc(item.url)}" ${activeMirror && activeMirror.id === item.id ? "selected" : ""}>${esc(mirrorLabel(item))}</option>`).join("")}
+              <option value="custom" ${activeMirror ? "" : "selected"}>${esc(t("settings.mirror_custom"))}</option>
+            </select>
+            <input class="input" name="mirror" id="mirrorUrl" value="${esc(configuredMirror)}">
+            <div class="hint">${esc(t("settings.mirror_hint"))}</div>
+          </div>
+          <div class="field">
+            <label>${esc(t("settings.proxy"))}</label>
+            <input class="input" name="proxy" value="${esc(network.proxy || "")}" placeholder="http://127.0.0.1:8080">
+            <div class="hint">${esc(t("settings.proxy_hint"))}</div>
+          </div>
+          <div class="field">
+            <button type="button" class="btn btn-sm" id="testNetworkBtn">${svg("refresh", 14)} ${esc(t("settings.test"))}</button>
+            <div id="netResult" class="net-result" hidden></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">${esc(t("settings.cf"))}</div>
+          <div class="field">
+            <label>${esc(t("settings.cf_key"))}</label>
+            <input class="input" type="password" name="curseforge_api_key" placeholder="${config.curseforge_api_key_set ? "••••••••" : "$2a$10$..."}">
+            <div class="hint">${esc(t("settings.cf_hint"))}</div>
+          </div>
+          <div class="divider"></div>
+          <div class="card-title">${esc(t("settings.ms"))}</div>
+          <div class="field">
+            <label>${esc(t("settings.ms_client_id"))}</label>
+            <input class="input" name="microsoft_client_id" value="${esc(config.microsoft_client_id || "")}" placeholder="c36a9fb6-4f2a-41ff-90bd-ae7cc92031eb">
+            <div class="hint">${esc(t("settings.ms_hint"))}</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">${esc(t("settings.updates"))}</div>
+          <div class="kv"><span>${esc(t("settings.updates_current"))}</span><span class="filename">${esc((S.boot.app && S.boot.app.version) || "")}</span></div>
+          <div class="field">
+            <label>${esc(t("settings.updates_repo"))}</label>
+            <input class="input" name="update_repo" value="${esc(updates.repo || "")}" placeholder="owner/ml-launcher">
+            <div class="hint">${esc(t("settings.updates_repo_hint"))}</div>
+          </div>
+          <div class="field">
+            <label>${esc(t("settings.updates_token"))}</label>
+            <input class="input" type="password" name="update_token" placeholder="${updates.token_set ? "••••••••" : esc(t("settings.updates_token_ph"))}">
+            <div class="hint">${esc(t("settings.updates_token_hint"))}</div>
+          </div>
+          <label class="check"><input type="checkbox" name="update_auto" ${updates.auto_check !== false ? "checked" : ""}> ${esc(t("settings.updates_auto"))}</label>
+          <div class="row" style="margin-top:12px">
+            <button type="button" class="btn btn-sm" id="checkUpdateBtn">${svg("refresh", 14)} ${esc(t("settings.updates_check"))}</button>
+            <button type="button" class="btn btn-sm" id="downloadUpdateBtn" hidden>${svg("download", 14)} ${esc(t("settings.updates_download"))}</button>
+            <button type="button" class="btn btn-primary btn-sm" id="applyUpdateBtn" hidden>${svg("refresh", 14)} ${esc(t("settings.updates_apply"))}</button>
+          </div>
+          <div id="updateResult" class="net-result" hidden></div>
+          <div class="hint" id="updateHint">${updateInfo.supported === false ? esc(t("settings.updates_exe_only")) : ""}</div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">${esc(t("settings.about"))}</div>
+          <p class="hint" style="line-height:1.7">${esc(t("settings.about_text"))}</p>
+          <div class="divider"></div>
+          <div class="kv"><span>${esc(t("app.name"))}</span><span>${esc((S.boot.app && S.boot.app.version) || "")}</span></div>
+          <div class="kv"><span>Mojang</span><span class="muted">piston-meta.mojang.com</span></div>
+          <div class="kv"><span>Modrinth</span><span class="muted">api.modrinth.com</span></div>
+          <div class="kv"><span>CurseForge</span><span class="muted">api.curseforge.com</span></div>
+          <div class="kv"><span>Java</span><span class="muted">launchermeta.mojang.com · Adoptium</span></div>
+        </div>
+      </div>
+    </form>`;
+
+  el("openRootBtn")?.addEventListener("click", async () => {
+    try { await api("/api/folder", { method: "POST", body: {} }); } catch (err) { /* ignore */ }
+  });
+  el("reloadLocales")?.addEventListener("click", async () => {
+    try {
+      const data = await api("/api/settings", { method: "POST", body: { reload_i18n: true } });
+      applyLanguage(data.language, data.translations, data.languages);
+      toast("success", t("settings.saved"));
+    } catch (err) { toast("error", t("common.error"), err.message); }
+  });
+  el("testNetworkBtn")?.addEventListener("click", testNetwork);
+  const sourceSelect = el("downloadSource");
+  const updateSourceHint = () => {
+    const mode = String(sourceSelect?.value || "official");
+    const key = mode === "auto"
+      ? "settings.source_hint_auto"
+      : mode === "mirror"
+        ? "settings.source_hint_mirror"
+        : "settings.source_hint";
+    const hint = el("sourceHint");
+    if (hint) hint.textContent = t(key);
+  };
+  sourceSelect?.addEventListener("change", updateSourceHint);
+  updateSourceHint();
+  const mirrorPreset = el("mirrorPreset");
+  const mirrorInput = el("mirrorUrl");
+  mirrorPreset?.addEventListener("change", () => {
+    if (mirrorPreset.value !== "custom" && mirrorInput) mirrorInput.value = mirrorPreset.value;
+  });
+  mirrorInput?.addEventListener("input", () => {
+    const value = normalizeMirror(mirrorInput.value);
+    const match = mirrors.find((item) => normalizeMirror(item.url) === value);
+    if (mirrorPreset) mirrorPreset.value = match ? match.url : "custom";
+  });
+  el("saveSettings")?.addEventListener("click", saveSettings);
+  el("checkUpdateBtn")?.addEventListener("click", () => checkForUpdates(true));
+  el("downloadUpdateBtn")?.addEventListener("click", downloadUpdate);
+  el("applyUpdateBtn")?.addEventListener("click", applyUpdate);
+  if (updateInfo.latest) renderUpdateBox(updateInfo);
+}
+
+async function testNetwork() {
+  const box = el("netResult");
+  if (!box) return;
+  box.hidden = false;
+  box.innerHTML = `<span class="badge">${esc(t("settings.testing"))}</span>`;
+  try {
+    // Проверяем именно то, что сейчас введено в форме, даже до сохранения.
+    const form = el("settingsForm");
+    const data = form ? new FormData(form) : null;
+    const network = data ? {
+      download_source: String(data.get("download_source") || "official"),
+      mirror: String(data.get("mirror") || ""),
+      proxy: String(data.get("proxy") || ""),
+    } : undefined;
+    const result = await api("/api/network/test", network ? { method: "POST", body: { network } } : {});
+    const item = (label, result) => {
+      const ok = !!(result && result.ok);
+      const detail = ok
+        ? t("settings.net_ms", { ms: result.ms })
+        : `${t("settings.net_fail")}${result && result.status ? ` · HTTP ${result.status}` : ""}`;
+      return `<span class="badge ${ok ? "green" : "red"}" title="${esc((result && result.error) || "")}">${esc(label)}: ${esc(detail)}</span>`;
+    };
+    const authLabel = (id) => t(`settings.net_auth_${id}`);
+    let html = item(t("settings.net_official"), result.official) +
+      (result.mirrors || []).map((entry) => item(mirrorLabel(entry), entry.result)).join("") +
+      (result.auth || []).map((entry) => item(authLabel(entry.id), entry.result)).join("");
+    const liveMirror = (result.mirrors || []).find((entry) => entry.result && entry.result.ok);
+    if (!(result.official && result.official.ok) && liveMirror) {
+      html += `<div class="hint" style="margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <span>${esc(t("network.hint_inline", { mirror: mirrorLabel(liveMirror) }))}</span>
+        <button type="button" class="btn btn-sm" id="netSwitchMirror">${svg("refresh", 14)} ${esc(t("network.hint_switch"))}</button>
+      </div>`;
+    }
+    box.innerHTML = html;
+    el("netSwitchMirror")?.addEventListener("click", () => applyMirrorSource(liveMirror.url));
+  } catch (err) {
+    box.innerHTML = `<span class="badge red">${esc(err.message)}</span>`;
+  }
+}
+
+/* ================================================================ updates */
+function currentUpdate() {
+  return S.update || (S.boot && S.boot.update) || {};
+}
+
+async function refreshUpdateStatus() {
+  try {
+    const data = await api("/api/update");
+    S.update = data.update || {};
+    if (S.boot) S.boot.update = S.update;
+  } catch (err) {
+    /* статус не критичен */
+  }
+  return currentUpdate();
+}
+
+function renderUpdateBox(info) {
+  const box = el("updateResult");
+  if (!box) return;
+  if (!info) {
+    box.hidden = true;
+    box.innerHTML = "";
+    return;
+  }
+  box.hidden = false;
+  if (info.error) {
+    box.innerHTML = `<span class="badge red">${esc(info.error)}</span>`;
+    return;
+  }
+  const rows = [];
+  rows.push(`<div class="kv"><span>${esc(t("settings.updates_current"))}</span><span>${esc(info.current || "")}</span></div>`);
+  if (info.latest) {
+    rows.push(`<div class="kv"><span>${esc(t("settings.updates_latest"))}</span><span>${esc(info.latest)}</span></div>`);
+  }
+  if (info.available) {
+    rows.push(`<span class="badge green">${esc(t("settings.updates_available", { version: info.latest || "" }))}</span>`);
+    if (info.notes) rows.push(`<div class="update-notes">${esc(info.notes)}</div>`);
+  } else if (info.latest) {
+    rows.push(`<span class="badge">${esc(t("settings.updates_latest_ok"))}</span>`);
+  }
+  box.innerHTML = rows.join("");
+  const download = el("downloadUpdateBtn");
+  if (download) download.hidden = !info.available || !!info.pending;
+  const apply = el("applyUpdateBtn");
+  if (apply) apply.hidden = !info.pending;
+  const hint = el("updateHint");
+  if (hint) hint.textContent = info.supported ? "" : t("settings.updates_exe_only");
+}
+
+async function checkForUpdates(manual) {
+  if (S.updateBusy) return;
+  S.updateBusy = true;
+  let box = el("updateResult");
+  let button = el("checkUpdateBtn");
+  try {
+    if (manual) {
+      if (button) button.disabled = true;
+      // Проверяем именно введённые репозиторий и токен, а не сохранённые.
+      // Сохранение перерисовывает настройки, поэтому элементы берём заново.
+      await saveSettings(true);
+      box = el("updateResult");
+      button = el("checkUpdateBtn");
+      if (button) button.disabled = true;
+      if (box) {
+        box.hidden = false;
+        box.innerHTML = `<span class="badge">${esc(t("settings.testing"))}</span>`;
+      }
+    }
+    const data = await api("/api/update/check", { method: "POST", body: {} });
+    S.update = { ...currentUpdate(), ...data.update };
+    if (S.boot) S.boot.update = S.update;
+    renderUpdateBox(S.update);
+    if (!manual && S.update.available) {
+      toast("info", t("settings.updates_found", { version: S.update.latest }),
+        t("settings.updates_found_hint"));
+    }
+  } catch (err) {
+    if (manual) renderUpdateBox({ ...currentUpdate(), error: err.message });
+  } finally {
+    S.updateBusy = false;
+    const fresh = el("checkUpdateBtn");
+    if (fresh) fresh.disabled = false;
+  }
+}
+
+async function downloadUpdate() {
+  const info = currentUpdate();
+  try {
+    const data = await api("/api/update/download", { method: "POST", body: { version: info.latest || "" } });
+    trackTask(data.task);
+    toast("success", t("settings.updates_download_started"));
+  } catch (err) {
+    toast("error", t("common.error"), err.message);
+  }
+}
+
+async function applyUpdate() {
+  if (S.updateBusy) return;
+  S.updateBusy = true;
+  try {
+    await api("/api/update/apply", { method: "POST", body: {} });
+    toast("info", t("settings.updates_restarting"));
+  } catch (err) {
+    S.updateBusy = false;
+    toast("error", t("common.error"), err.message);
+  }
+}
+
+async function saveSettings(silent = false) {
+  const form = el("settingsForm");
+  if (!form) return;
+  const data = new FormData(form);
+  const payload = {
+    language: String(data.get("language") || S.lang),
+    memory: {
+      xms: String(data.get("xms") || ""),
+      xmx: String(data.get("xmx") || ""),
+      jvm_args: String(data.get("jvm_args") || ""),
+    },
+    window: {
+      width: Number(data.get("width") || 0),
+      height: Number(data.get("height") || 0),
+    },
+    downloads: {
+      concurrency: Number(data.get("concurrency") || 8),
+      retries: Number(data.get("retries") || 3),
+    },
+    network: {
+      download_source: String(data.get("download_source") || "official"),
+      mirror: String(data.get("mirror") || ""),
+      proxy: String(data.get("proxy") || ""),
+    },
+    java_path: String(data.get("java_path") || ""),
+    microsoft_client_id: String(data.get("microsoft_client_id") || ""),
+    updates: {
+      repo: String(data.get("update_repo") || ""),
+      auto_check: data.get("update_auto") === "on",
+    },
+  };
+  const cfKey = String(data.get("curseforge_api_key") || "");
+  if (cfKey) payload.curseforge_api_key = cfKey;
+  const updateToken = String(data.get("update_token") || "").trim();
+  if (updateToken) payload.updates.token = updateToken;
+  try {
+    const result = await api("/api/settings", { method: "POST", body: payload });
+    S.boot.config = result.config;
+    applyLanguage(result.language, result.translations, result.languages);
+    if (S.boot.config && S.boot.config.updates) {
+      S.update = { ...currentUpdate(), ...S.boot.config.updates };
+      if (S.boot) S.boot.update = S.update;
+    }
+    if (!silent) toast("success", t("settings.saved"));
+    return true;
+  } catch (err) {
+    if (!silent) toast("error", t("common.error"), err.message);
+    return false;
+  }
+}
+
+/* ================================================================== backups */
+function renderBackups(host) {
+  if (!S.backupProfileId && S.profiles.length) S.backupProfileId = S.profiles[0].id;
+  host.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h1>${esc(t("backups.title"))}</h1>
+        <p class="sub">${esc(t("backups.subtitle"))}</p>
+      </div>
+    </div>
+    <div class="split">
+      <div class="card">
+        <div class="card-title">${esc(t("backups.export"))}</div>
+        ${S.profiles.length ? `
+          <div class="field">
+            <label>${esc(t("backups.profile"))}</label>
+            <select class="select" id="exportProfile">
+              ${S.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === S.backupProfileId ? "selected" : ""}>${esc(p.name)} · ${esc(p.mc_version)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="field"><label class="check"><input type="checkbox" id="exportSaves"> ${esc(t("backups.include_saves"))}</label></div>
+          <button class="btn btn-primary" id="doExportBtn">${svg("archive", 16)} ${esc(t("backups.export_btn"))}</button>`
+          : `<p class="muted" style="font-size:12.5px">${esc(t("profiles.empty"))}</p>`}
+      </div>
+      <div class="card">
+        <div class="card-title">${esc(t("backups.import"))}</div>
+        <p class="hint" style="margin-bottom:12px">${esc(t("backups.import_hint"))}</p>
+        <input type="file" id="importFile" accept=".zip,.mrpack" class="hidden">
+        <button class="btn" id="doImportBtn">${svg("upload", 16)} ${esc(t("backups.import_btn"))}</button>
+        <div class="divider"></div>
+        <div class="field">
+          <label>${esc(t("backups.modrinth_import"))}</label>
+          <input class="input" id="modrinthPackUrl" placeholder="${esc(t("backups.modrinth_placeholder"))}">
+          <div class="hint">${esc(t("backups.modrinth_hint"))}</div>
+        </div>
+        <button class="btn" id="doModrinthImport">${svg("download", 16)} ${esc(t("backups.modrinth_btn"))}</button>
+      </div>
+    </div>
+    <div class="section-gap"></div>
+    <div class="card">
+      <div class="card-title"><span>${esc(t("backups.exports"))}</span><button class="btn btn-sm" id="refreshExports">${svg("refresh", 14)}</button></div>
+      <div id="exportsBox"><p class="muted" style="font-size:12.5px">${esc(t("common.loading"))}</p></div>
+    </div>`;
+
+  el("doExportBtn")?.addEventListener("click", async () => {
+    const profileId = el("exportProfile")?.value || S.backupProfileId;
+    if (!profileId) return;
+    try {
+      const data = await api(`/api/profiles/${profileId}/export`, {
+        method: "POST",
+        body: { include_saves: !!el("exportSaves")?.checked },
+      });
+      trackTask(data.task);
+      toast("success", t("backups.export_started"));
+    } catch (err) { toast("error", t("common.error"), err.message); }
+  });
+
+  el("doImportBtn")?.addEventListener("click", () => el("importFile")?.click());
+  el("doModrinthImport")?.addEventListener("click", async () => {
+    if (S.importBusy) return;
+    const input = el("modrinthPackUrl");
+    const reference = String(input?.value || "").trim();
+    if (!reference) {
+      toast("error", t("common.error"), t("backups.modrinth_required"));
+      return;
+    }
+    S.importBusy = true;
+    const button = el("doModrinthImport");
+    if (button) button.disabled = true;
+    try {
+      const data = await api("/api/import/modrinth", { method: "POST", body: { url: reference } });
+      trackTask(data.task);
+      toast("success", t("backups.modrinth_started"), data.profile && data.profile.name);
+      if (input) input.value = "";
+    } catch (err) {
+      toast("error", t("common.error"), err.message);
+    } finally {
+      S.importBusy = false;
+      if (button) button.disabled = false;
+    }
+  });
+  el("importFile")?.addEventListener("change", async (event) => {
+    const file = event.target.files && event.target.files[0];
+    if (!file || S.importBusy) {
+      event.target.value = "";
+      return;
+    }
+    S.importBusy = true;
+    const button = el("doImportBtn");
+    if (button) button.disabled = true;
+    try {
+      const result = await fetch("/api/import", {
+        method: "POST",
+        headers: { "X-Filename": file.name, "Content-Type": "application/zip" },
+        body: file,
+      });
+      const data = await result.json();
+      if (!result.ok) throw new Error(data.error || `HTTP ${result.status}`);
+      trackTask(data.task);
+      toast("success", t("backups.import_started"), data.profile && data.profile.name);
+    } catch (err) { toast("error", t("common.error"), err.message); }
+    finally {
+      S.importBusy = false;
+      if (button) button.disabled = false;
+    }
+    event.target.value = "";
+  });
+
+  el("refreshExports")?.addEventListener("click", loadExports);
+  loadExports();
+}
+
+async function loadExports() {
+  const box = el("exportsBox");
+  if (!box) return;
+  try {
+    const data = await api("/api/exports");
+    const exports = data.exports || [];
+    if (!exports.length) {
+      box.innerHTML = `<p class="muted" style="font-size:12.5px">${esc(t("backups.no_exports"))}</p>`;
+      return;
+    }
+    box.innerHTML = `
+      <table class="installed-table">
+        <thead><tr><th>${esc(t("common.name"))}</th><th>${esc(t("backups.size"))}</th><th>${esc(t("backups.created"))}</th><th></th></tr></thead>
+        <tbody>${exports.map((item) => `
+          <tr>
+            <td class="filename">${esc(item.file)}</td>
+            <td class="muted">${esc(fmtSize(item.size))}</td>
+            <td class="muted">${esc(fmtDate(item.modified))}</td>
+            <td style="text-align:right"><a class="btn btn-sm" href="/api/export/download?file=${encodeURIComponent(item.file)}">${esc(t("backups.download"))}</a></td>
+          </tr>`).join("")}</tbody>
+      </table>`;
+  } catch (err) {
+    box.innerHTML = `<p class="hint">${esc(err.message)}</p>`;
+  }
+}
+
+/* ================================================================== language */
+function applyLanguage(lang, translations, languages) {
+  S.lang = lang;
+  S.dict = translations || {};
+  if (languages) S.boot.languages = languages;
+  document.documentElement.lang = lang;
+  document.title = t("app.name");
+  applyStaticTranslations();
+  renderBrandAccount();
+  renderLangSwitch();
+  renderView();
+  renderDock();
+}
+
+function applyStaticTranslations() {
+  qsa("[data-i18n]").forEach((node) => {
+    const key = node.getAttribute("data-i18n");
+    const text = t(key);
+    if (text && text !== key) node.textContent = text;
+  });
+  qsa("[data-icon]").forEach((node) => {
+    if (!node.innerHTML.trim()) node.innerHTML = svg(node.dataset.icon, 18);
+  });
+}
+
+function renderLangSwitch() {
+  const host = el("langSwitch");
+  if (!host) return;
+  const languages = (S.boot && S.boot.languages) || [];
+  host.innerHTML = languages.map((lang) => `
+    <button data-lang="${esc(lang.code)}" class="${lang.code === S.lang ? "active" : ""}" title="${esc(lang.native)}">${esc(lang.code)}</button>`).join("");
+  qsa("[data-lang]", host).forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const code = btn.dataset.lang;
+      if (code === S.lang) return;
+      try {
+        const data = await api("/api/settings/language", { method: "POST", body: { language: code } });
+        applyLanguage(data.language, data.translations, data.languages);
+      } catch (err) { toast("error", t("common.error"), err.message); }
+    });
+  });
+}
+
+/* ================================================================== boot */
+async function init() {
+  applyStaticTranslations();
+  qsa(".nav-item").forEach((btn) => {
+    btn.addEventListener("click", () => navigate(btn.dataset.view));
+  });
+  document.addEventListener("click", () => qsa(".dropdown").forEach((d) => d.remove()));
+  el("brandMark")?.addEventListener("click", openAccountSwitcher);
+
+  try {
+    const boot = await api("/api/bootstrap");
+    S.boot = boot;
+    S.lang = boot.language;
+    S.dict = boot.translations || {};
+    S.profiles = boot.profiles || [];
+    S.accounts = boot.accounts || [];
+    S.running = boot.running || {};
+    document.documentElement.lang = boot.language;
+    document.title = boot.app ? boot.app.name : "ML Launcher";
+
+    el("rootPath").textContent = boot.app.root;
+    el("rootPath").title = boot.app.root;
+    el("rootPath").addEventListener("click", async () => {
+      try { await api("/api/folder", { method: "POST", body: {} }); } catch (err) { /* ignore */ }
+    });
+
+    applyStaticTranslations();
+    renderBrandAccount();
+    renderLangSwitch();
+    navigate("profiles");
+    (boot.tasks || []).forEach(trackTask);
+    startPolling();
+    S.update = boot.update || {};
+    if (S.update.supported && S.update.auto_check && S.update.repo) {
+      // Не задерживаем старт: проверяем релиз через секунду после отрисовки.
+      setTimeout(() => checkForUpdates(false), 1500);
+    }
+  } catch (err) {
+    el("view").innerHTML = `<div class="empty"><div class="empty-icon">${svg("alert", 34)}</div>
+      <h3>${esc(t("common.error"))}</h3><p>${esc(err.message)}</p></div>`;
+  }
+}
+
+document.addEventListener("DOMContentLoaded", init);

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ML Launcher</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2310b981'/%3E%3Cpath d='M18 44V20h7l7 12 7-12h7v24h-7V31l-7 11-7-11v13z' fill='%23052018'/%3E%3C/svg%3E">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <button class="brand-mark" id="brandMark" type="button" aria-label="ML Launcher"></button>
+        <div class="brand-text">
+          <strong id="brandName">ML Launcher</strong>
+          <span data-i18n="app.tagline">Автономный лаунчер Minecraft</span>
+        </div>
+      </div>
+      <nav class="nav" id="nav">
+        <button class="nav-item" data-view="profiles">
+          <span class="nav-icon" data-icon="grid"></span>
+          <span data-i18n="nav.profiles">Профили</span>
+        </button>
+        <button class="nav-item" data-view="mods">
+          <span class="nav-icon" data-icon="package"></span>
+          <span data-i18n="nav.mods">Моды и ресурсы</span>
+        </button>
+        <button class="nav-item" data-view="accounts">
+          <span class="nav-icon" data-icon="user"></span>
+          <span data-i18n="nav.accounts">Аккаунты</span>
+        </button>
+        <button class="nav-item" data-view="backups">
+          <span class="nav-icon" data-icon="archive"></span>
+          <span data-i18n="nav.backups">Сборки</span>
+        </button>
+        <button class="nav-item" data-view="settings">
+          <span class="nav-icon" data-icon="settings"></span>
+          <span data-i18n="nav.settings">Настройки</span>
+        </button>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="lang-switch" id="langSwitch"></div>
+        <button class="root-path" id="rootPath" title=""></button>
+      </div>
+    </aside>
+    <main class="main">
+      <div class="view" id="view"></div>
+    </main>
+  </div>
+
+  <div class="modal-root" id="modalRoot" hidden></div>
+  <div class="toasts" id="toasts"></div>
+  <div class="task-dock" id="taskDock" hidden></div>
+
+  <script src="/static/vendor/skinview3d.bundle.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

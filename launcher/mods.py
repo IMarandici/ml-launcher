@@ -1,0 +1,407 @@
+"""Интеграция с Modrinth и CurseForge: поиск, установка модов и ресурсов."""
+
+from __future__ import annotations
+
+import json
+import urllib.parse
+from pathlib import Path
+from typing import Any
+
+from .util import now_iso, safe_filename, sha1_file
+
+MODRINTH_API = "https://api.modrinth.com/v2"
+CURSEFORGE_API = "https://api.curseforge.com/v1"
+CURSEFORGE_GAME_ID = 432
+CF_LOADERS = {"forge": 1, "fabric": 4, "quilt": 5, "neoforge": 6}
+CF_CLASSES = {"mod": 6, "resourcepack": 12, "shader": 6552}
+FOLDERS = {
+    "mod": "mods",
+    "resourcepack": "resourcepacks",
+    "shader": "shaderpacks",
+}
+
+
+class ModError(RuntimeError):
+    pass
+
+
+def normalize_type(kind: str) -> str:
+    kind = str(kind or "mod").lower()
+    return kind if kind in FOLDERS else "mod"
+
+
+class ModService:
+    def __init__(self, app: Any):
+        self.app = app
+        self.paths = app.paths
+
+    # ------------------------------------------------------------- profile
+    def _context(self, profile: dict) -> dict[str, str]:
+        return {
+            "mc": str(profile.get("mc_version") or ""),
+            "loader": str(profile.get("loader") or "vanilla").lower(),
+        }
+
+    def _folder(self, profile: dict, kind: str) -> Path:
+        folder = self.paths.profile_dir(profile["id"]) / FOLDERS[normalize_type(kind)]
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
+    # ------------------------------------------------------------- search
+    def search(
+        self,
+        provider: str,
+        query: str,
+        *,
+        kind: str = "mod",
+        mc: str = "",
+        loader: str = "vanilla",
+        offset: int = 0,
+        limit: int = 20,
+    ) -> dict[str, Any]:
+        provider = (provider or "modrinth").lower()
+        kind = normalize_type(kind)
+        if provider == "modrinth":
+            return self._search_modrinth(query, kind, mc, loader, offset, limit)
+        if provider == "curseforge":
+            return self._search_curseforge(query, kind, mc, loader, offset, limit)
+        raise ModError(f"Неизвестный источник: {provider}")
+
+    def _search_modrinth(
+        self, query: str, kind: str, mc: str, loader: str, offset: int, limit: int
+    ) -> dict[str, Any]:
+        facets = [[f"project_type:{kind}"]]
+        if mc:
+            facets.append([f"versions:{mc}"])
+        if kind == "mod" and loader not in ("", "vanilla"):
+            facets.append([f"categories:{loader}"])
+        params = {
+            "query": query or "",
+            "limit": str(max(1, min(limit, 50))),
+            "offset": str(max(0, offset)),
+            "index": "relevance",
+            "facets": json.dumps(facets),
+        }
+        url = f"{MODRINTH_API}/search?" + urllib.parse.urlencode(params)
+        data = self.app.http.get_json(url)
+        hits = []
+        for item in data.get("hits", []):
+            hits.append({
+                "provider": "modrinth",
+                "id": item.get("project_id"),
+                "slug": item.get("slug"),
+                "name": item.get("title"),
+                "description": item.get("description"),
+                "icon": item.get("icon_url"),
+                "downloads": item.get("downloads", 0),
+                "follows": item.get("follows", 0),
+                "author": item.get("author"),
+                "categories": item.get("categories") or [],
+                "versions": (item.get("versions") or [])[:8],
+            })
+        return {"provider": "modrinth", "total": data.get("total_hits", len(hits)), "hits": hits}
+
+    def _cf_headers(self) -> dict[str, str]:
+        key = str(self.app.config.get("curseforge_api_key") or "").strip()
+        if not key:
+            raise ModError(
+                "Для CurseForge нужен API-ключ: добавьте его в настройках лаунчера."
+            )
+        return {"x-api-key": key, "Accept": "application/json"}
+
+    def _search_curseforge(
+        self, query: str, kind: str, mc: str, loader: str, offset: int, limit: int
+    ) -> dict[str, Any]:
+        params = {
+            "gameId": str(CURSEFORGE_GAME_ID),
+            "classId": str(CF_CLASSES.get(kind, 6)),
+            "searchFilter": query or "",
+            "sortField": "2",
+            "sortOrder": "desc",
+            "index": str(max(0, offset)),
+            "pageSize": str(max(1, min(limit, 50))),
+        }
+        if mc:
+            params["gameVersion"] = mc
+        if kind == "mod" and loader in CF_LOADERS:
+            params["modLoaderType"] = str(CF_LOADERS[loader])
+        url = f"{CURSEFORGE_API}/mods/search?" + urllib.parse.urlencode(params)
+        data = self.app.http.get_json(url, headers=self._cf_headers())
+        hits = []
+        for item in data.get("data", []):
+            links = item.get("links") or {}
+            hits.append({
+                "provider": "curseforge",
+                "id": item.get("id"),
+                "slug": item.get("slug"),
+                "name": item.get("name"),
+                "description": item.get("summary"),
+                "icon": (item.get("logo") or {}).get("thumbnailUrl"),
+                "downloads": item.get("downloadCount", 0),
+                "author": ", ".join(a.get("name", "") for a in item.get("authors") or []),
+                "categories": [c.get("name") for c in item.get("categories") or []],
+                "versions": [v for v in (item.get("latestFilesIndexes") or [])][:8],
+                "website": links.get("websiteUrl"),
+            })
+        total = ((data.get("pagination") or {}).get("totalCount")) or len(hits)
+        return {"provider": "curseforge", "total": total, "hits": hits}
+
+    # --------------------------------------------------------- install flow
+    def install(
+        self,
+        profile_id: str,
+        provider: str,
+        project_id: str,
+        *,
+        version_id: str | None = None,
+        kind: str = "mod",
+        task: Any = None,
+    ) -> dict:
+        profile = self.app.profiles.get(profile_id)
+        provider = (provider or "modrinth").lower()
+        kind = normalize_type(kind)
+        context = self._context(profile)
+        if provider == "modrinth":
+            return self._install_modrinth(profile, project_id, version_id, kind, context, task)
+        if provider == "curseforge":
+            return self._install_curseforge(profile, int(project_id), version_id, kind, context, task)
+        raise ModError(f"Неизвестный источник: {provider}")
+
+    def _install_modrinth(
+        self, profile: dict, project_id: str, version_id: str | None, kind: str,
+        context: dict, task: Any, depth: int = 0,
+    ) -> dict:
+        if depth > 4:
+            raise ModError("Слишком глубокая цепочка зависимостей")
+        versions = self.app.http.get_json(f"{MODRINTH_API}/project/{project_id}/version")
+        chosen = None
+        for candidate in versions:
+            if version_id and candidate.get("id") != version_id:
+                continue
+            if not version_id:
+                if context["mc"] and context["mc"] not in (candidate.get("game_versions") or []):
+                    continue
+                if kind == "mod" and context["loader"] not in ("", "vanilla"):
+                    loaders = [x.lower() for x in candidate.get("loaders") or []]
+                    if context["loader"] not in loaders:
+                        continue
+            chosen = candidate
+            break
+        if not chosen:
+            raise ModError("Нет подходящей версии файла для этой версии Minecraft/загрузчика")
+
+        files = [f for f in chosen.get("files") or [] if f.get("primary")] or chosen.get("files") or []
+        if not files:
+            raise ModError("У версии нет файлов")
+        file = files[0]
+        folder = self._folder(profile, kind)
+        filename = safe_filename(file.get("filename") or f"{project_id}.jar")
+        dest = folder / filename
+        if task:
+            task.progress(20, stage="mods.download", detail=filename)
+        self.app.http.download(
+            file["url"], dest,
+            sha1=(file.get("hashes") or {}).get("sha1"),
+            size=file.get("size"),
+            guard=task.check_cancelled if task else None,
+        )
+        entry = {
+            "provider": "modrinth",
+            "project_id": project_id,
+            "version_id": chosen.get("id"),
+            "name": chosen.get("name") or project_id,
+            "file": self.paths.relative(dest),
+            "folder": FOLDERS[kind],
+            "kind": kind,
+            "sha1": (file.get("hashes") or {}).get("sha1") or sha1_file(dest),
+            "installed_at": now_iso(),
+        }
+        self._record(profile, entry)
+
+        # зависимости (только обязательные)
+        dependencies = [
+            dep for dep in chosen.get("dependencies") or []
+            if dep.get("dependency_type") == "required" and dep.get("project_id")
+        ]
+        for dep in dependencies:
+            if self._already_installed(profile, "modrinth", dep["project_id"]):
+                continue
+            if task:
+                task.progress(50, stage="mods.dependencies", detail=dep["project_id"])
+            try:
+                self._install_modrinth(
+                    profile, dep["project_id"], dep.get("version_id"), kind, context, task, depth + 1
+                )
+            except Exception as exc:  # noqa: BLE001
+                if task:
+                    task.log(f"Зависимость {dep['project_id']} не установлена: {exc}")
+        if task:
+            task.progress(100, stage="mods.done", detail=filename)
+        return entry
+
+    def _install_curseforge(
+        self, profile: dict, mod_id: int, file_id: str | None, kind: str,
+        context: dict, task: Any, depth: int = 0,
+    ) -> dict:
+        if depth > 4:
+            raise ModError("Слишком глубокая цепочка зависимостей")
+        params = {"pageSize": "50"}
+        if context["mc"]:
+            params["gameVersion"] = context["mc"]
+        if kind == "mod" and context["loader"] in CF_LOADERS:
+            params["modLoaderType"] = str(CF_LOADERS[context["loader"]])
+        data = self.app.http.get_json(
+            f"{CURSEFORGE_API}/mods/{mod_id}/files?" + urllib.parse.urlencode(params),
+            headers=self._cf_headers(),
+        )
+        files = data.get("data") or []
+        chosen = None
+        for item in files:
+            if file_id and str(item.get("id")) != str(file_id):
+                continue
+            chosen = item
+            break
+        if not chosen:
+            raise ModError("Нет файла, совместимого с профилем")
+        url = chosen.get("downloadUrl")
+        if not url:
+            raise ModError("Автор мода запретил прямое скачивание через API CurseForge")
+        folder = self._folder(profile, kind)
+        filename = safe_filename(chosen.get("fileName") or f"{mod_id}.jar")
+        dest = folder / filename
+        if task:
+            task.progress(20, stage="mods.download", detail=filename)
+        self.app.http.download(
+            url, dest,
+            sha1=self._curseforge_sha1(chosen),
+            size=chosen.get("fileLength"),
+            guard=task.check_cancelled if task else None,
+        )
+        entry = {
+            "provider": "curseforge",
+            "project_id": str(mod_id),
+            "version_id": str(chosen.get("id")),
+            "name": chosen.get("displayName") or filename,
+            "file": self.paths.relative(dest),
+            "folder": FOLDERS[kind],
+            "kind": kind,
+            "sha1": sha1_file(dest),
+            "installed_at": now_iso(),
+        }
+        self._record(profile, entry)
+
+        for dep in chosen.get("dependencies") or []:
+            if dep.get("relationType") != 3 or not dep.get("modId"):
+                continue
+            dep_id = str(dep["modId"])
+            if self._already_installed(profile, "curseforge", dep_id):
+                continue
+            if task:
+                task.progress(50, stage="mods.dependencies", detail=dep_id)
+            try:
+                self._install_curseforge(profile, int(dep_id), None, kind, context, task, depth + 1)
+            except Exception as exc:  # noqa: BLE001
+                if task:
+                    task.log(f"Зависимость {dep_id} не установлена: {exc}")
+        if task:
+            task.progress(100, stage="mods.done", detail=filename)
+        return entry
+
+    # ---------------------------------------------------------------- state
+    def resolve_file(self, profile_id: str, relative: str) -> Path:
+        """Понимает и корневые (profiles/<id>/...), и профильные (mods/...) пути.
+
+        Старые записи могли хранить папку профиля по id (profiles/p7d9...).
+        После перехода на человеческие имена такие пути перенаправляются
+        в актуальную папку профиля.
+        """
+        base = self.paths.profile_dir(profile_id)
+        relative = str(relative or "").replace("\\", "/")
+        if relative.startswith("profiles/"):
+            parts = relative.split("/", 2)
+            if len(parts) == 3 and parts[2]:
+                target = self.paths.ensure(base / parts[2])
+            else:
+                target = self.paths.ensure(self.paths.root / relative)
+        else:
+            target = self.paths.ensure(base / relative)
+        if target != base and base not in target.parents:
+            raise ModError("Файл вне папки профиля")
+        return target
+
+    def _curseforge_sha1(self, file: dict) -> str | None:
+        hashes = file.get("hashes") or []
+        if isinstance(hashes, dict):
+            item = hashes.get(1) or hashes.get("1")
+            return item.get("value") if isinstance(item, dict) else None
+        for item in hashes:
+            if isinstance(item, dict) and int(item.get("algo") or 0) == 1:
+                return item.get("value")
+        return None
+
+    def _record(self, profile: dict, entry: dict) -> None:
+        mods = [m for m in profile.get("mods") or [] if m.get("file") != entry["file"]]
+        mods.append(entry)
+        profile["mods"] = mods
+        self.app.profiles.save(profile)
+
+    def _already_installed(self, profile: dict, provider: str, project_id: str) -> bool:
+        for item in profile.get("mods") or []:
+            if item.get("provider") == provider and str(item.get("project_id")) == str(project_id):
+                return True
+        return False
+
+    def list_installed(self, profile_id: str) -> list[dict]:
+        profile = self.app.profiles.get(profile_id)
+        directory = self.paths.profile_dir(profile_id)
+        known: dict[str, dict] = {}
+        for item in profile.get("mods") or []:
+            if not isinstance(item, dict) or not item.get("file"):
+                continue
+            try:
+                key = self.paths.relative(self.resolve_file(profile_id, item["file"]))
+            except Exception:  # noqa: BLE001
+                key = str(item["file"]).replace("\\", "/")
+            known[key] = item
+        result = []
+        for folder_name in set(FOLDERS.values()):
+            folder = directory / folder_name
+            if not folder.is_dir():
+                continue
+            for file in sorted(folder.iterdir()):
+                if not file.is_file():
+                    continue
+                rel = self.paths.relative(file)
+                meta = known.get(rel)
+                result.append({
+                    "file": rel,
+                    "filename": file.name,
+                    "folder": folder_name,
+                    "size": file.stat().st_size,
+                    "provider": (meta or {}).get("provider"),
+                    "name": (meta or {}).get("name") or file.name,
+                    "version_id": (meta or {}).get("version_id"),
+                    "project_id": (meta or {}).get("project_id"),
+                })
+        return result
+
+    def remove(self, profile_id: str, relative_file: str) -> None:
+        profile = self.app.profiles.get(profile_id)
+        target = self.resolve_file(profile_id, relative_file)
+        normalized = self.paths.relative(target)
+        if target.is_file():
+            target.unlink()
+        kept = []
+        for item in profile.get("mods") or []:
+            if not isinstance(item, dict):
+                continue
+            if item.get("file") in (relative_file, normalized):
+                continue
+            try:
+                same = self.resolve_file(profile_id, item.get("file") or "") == target
+            except Exception:  # noqa: BLE001
+                same = False
+            if not same:
+                kept.append(item)
+        profile["mods"] = kept
+        self.app.profiles.save(profile)
