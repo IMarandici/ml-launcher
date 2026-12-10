@@ -24,6 +24,9 @@
 
 * { box-sizing: border-box; }
 
+/* Атрибут hidden должен побеждать display у кнопок и флекс-контейнеров. */
+[hidden] { display: none !important; }
+
 html, body { height: 100%; }
 
 body {
@@ -428,6 +431,21 @@ img { max-width: 100%; }
 .settings-grid .card .field:last-child { margin-bottom: 0; }
 .net-result { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .net-result .badge { max-width: 100%; white-space: normal; line-height: 1.4; }
+.update-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.update-actions .btn { flex: 0 0 auto; }
+#updateResult {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+}
+#updateResult .kv { border-bottom: 0; padding: 2px 0; }
+#updateResult .badge { align-self: flex-start; margin-top: 4px; }
 .update-notes {
   width: 100%;
   margin-top: 4px;

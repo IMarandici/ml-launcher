@@ -33,6 +33,10 @@ if (-not $Repo) {
         throw "Pass -Repo owner/name (gh cannot detect the repository)."
     }
 }
+if (-not $Token -and (Test-Path -LiteralPath "launcher\_build_secrets.py")) {
+    $existing = Get-Content -LiteralPath "launcher\_build_secrets.py" -Raw -Encoding UTF8
+    if ($existing -match 'TOKEN\s*=\s*"([^"]*)"') { $Token = $Matches[1] }
+}
 if (-not $Token) {
     Write-Warning "No -Token: the built exe will not be able to read a private repository."
 }
@@ -61,9 +65,9 @@ Write-Host "[4/4] Publishing release..."
 $tag = "v$Version"
 $title = "ML Launcher $Version"
 if ($Notes) {
-    gh release create $tag $exe --repo $Repo --title $title --notes $Notes
+    gh release create $tag $exe --repo $Repo --title $title --notes $Notes --latest
 } else {
-    gh release create $tag $exe --repo $Repo --title $title --generate-notes
+    gh release create $tag $exe --repo $Repo --title $title --generate-notes --latest
 }
 if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
 

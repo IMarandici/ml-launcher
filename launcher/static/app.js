@@ -1640,11 +1640,11 @@ function renderSettings(host) {
           </div>
           <div class="field">
             <label>${esc(t("settings.updates_token"))}</label>
-            <input class="input" type="password" name="update_token" placeholder="${updates.token_set ? "••••••••" : esc(t("settings.updates_token_ph"))}">
+            <input class="input" type="password" name="update_token" placeholder="${(updateInfo.token_set || updates.token_set) ? "••••••••" : esc(t("settings.updates_token_ph"))}">
             <div class="hint">${esc(t("settings.updates_token_hint"))}</div>
           </div>
           <label class="check"><input type="checkbox" name="update_auto" ${updates.auto_check !== false ? "checked" : ""}> ${esc(t("settings.updates_auto"))}</label>
-          <div class="row" style="margin-top:12px">
+          <div class="update-actions">
             <button type="button" class="btn btn-sm" id="checkUpdateBtn">${svg("refresh", 14)} ${esc(t("settings.updates_check"))}</button>
             <button type="button" class="btn btn-sm" id="downloadUpdateBtn" hidden>${svg("download", 14)} ${esc(t("settings.updates_download"))}</button>
             <button type="button" class="btn btn-primary btn-sm" id="applyUpdateBtn" hidden>${svg("refresh", 14)} ${esc(t("settings.updates_apply"))}</button>
@@ -1777,14 +1777,16 @@ function renderUpdateBox(info) {
     return;
   }
   const rows = [];
-  rows.push(`<div class="kv"><span>${esc(t("settings.updates_current"))}</span><span>${esc(info.current || "")}</span></div>`);
   if (info.latest) {
-    rows.push(`<div class="kv"><span>${esc(t("settings.updates_latest"))}</span><span>${esc(info.latest)}</span></div>`);
+    rows.push(`<div class="kv"><span>${esc(t("settings.updates_latest"))}</span><span class="filename">${esc(info.latest)}</span></div>`);
   }
   if (info.available) {
     rows.push(`<span class="badge green">${esc(t("settings.updates_available", { version: info.latest || "" }))}</span>`);
     if (info.notes) rows.push(`<div class="update-notes">${esc(info.notes)}</div>`);
-  } else if (info.latest) {
+  }
+  if (info.pending) {
+    rows.push(`<span class="badge">${esc(t("settings.updates_pending"))}</span>`);
+  } else if (!info.available && info.latest) {
     rows.push(`<span class="badge">${esc(t("settings.updates_latest_ok"))}</span>`);
   }
   box.innerHTML = rows.join("");
@@ -1901,7 +1903,8 @@ async function saveSettings(silent = false) {
     if (!silent) toast("success", t("settings.saved"));
     return true;
   } catch (err) {
-    if (!silent) toast("error", t("common.error"), err.message);
+    if (silent) throw err;
+    toast("error", t("common.error"), err.message);
     return false;
   }
 }
