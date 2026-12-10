@@ -149,8 +149,10 @@ class LaunchService:
                 process.wait()
             finally:
                 log_file.close()
-                self._processes.pop(profile_id, None)
+                # Сначала сохраняем время игры, потом убираем процесс: иначе
+                # интерфейс успеет увидеть «не запущен» со старым временем.
                 self.app.profiles.add_play_time(profile_id, int(time.time() - started))
+                self._processes.pop(profile_id, None)
 
         threading.Thread(target=waiter, daemon=True, name=f"wait-{profile_id}").start()
         info.update({

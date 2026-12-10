@@ -113,6 +113,8 @@ class ServerTest(unittest.TestCase):
         # Отмена и импорт: в статике должны быть обработчики
         self.assertIn("data-task-cancel", text)
         self.assertIn("S.importBusy", text)
+        self.assertIn("pollRunning", text)
+        self.assertIn("startRunningPoll", text)
 
     def test_bootstrap(self):
         status, data = self.json("GET", "/api/bootstrap")

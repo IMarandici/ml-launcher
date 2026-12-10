@@ -75,6 +75,25 @@ class LaunchBuildTest(unittest.TestCase):
         self.app.java.ensure_java = lambda major, task=None: self.java
         self.account = self.app.accounts.add_offline("Steve")
 
+    def test_running_ignores_finished_processes(self):
+        class AliveProcess(FakeProcess):
+            pid = 101
+
+            def poll(self):
+                return None
+
+        class DeadProcess(FakeProcess):
+            pid = 202
+
+            def poll(self):
+                return 0
+
+        alive = AliveProcess()
+        self.app.launch._processes = {"p1": alive, "p2": DeadProcess()}
+        self.assertEqual(self.app.launch.running(), {"p1": 101})
+        self.assertTrue(self.app.launch.stop("p1"))
+        self.assertFalse(self.app.launch.stop("p2"))
+
     def test_build_full_command(self):
         command, info = self.app.launch.build(self.profile, self.account)
         self.assertEqual(command[0], str(self.java))

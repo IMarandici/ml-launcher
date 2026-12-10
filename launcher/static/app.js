@@ -522,6 +522,37 @@ async function refreshProfiles() {
   } catch (err) { /* ignore */ }
 }
 
+/* Пока лаунчер открыт, следим за запущенными играми: если игрок закрыл игру
+   сам, сервер уберёт процесс из /api/running, и карточка снова покажет
+   «Играть» вместо устаревшей кнопки «Остановить». */
+let runningPoll = null;
+
+function startRunningPoll() {
+  if (runningPoll) return;
+  runningPoll = setInterval(pollRunning, 2500);
+}
+
+async function pollRunning() {
+  try {
+    const data = await api("/api/running");
+    const running = data.running || {};
+    if (JSON.stringify(S.running) === JSON.stringify(running)) return;
+    const stopped = Object.keys(S.running).filter((id) => !(id in running));
+    S.running = running;
+    if (stopped.length) {
+      const names = stopped
+        .map((id) => (S.profiles.find((item) => item.id === id) || {}).name)
+        .filter(Boolean);
+      toast("info", t("profiles.game_stopped"), names.join(", "));
+      await refreshProfiles();
+      return;
+    }
+    if (S.view === "profiles") renderView();
+  } catch (err) {
+    /* сервер занят — проверим на следующем тике */
+  }
+}
+
 async function refreshAccounts() {
   try {
     const data = await api("/api/accounts");
@@ -2135,6 +2166,7 @@ async function init() {
     navigate("profiles");
     (boot.tasks || []).forEach(trackTask);
     startPolling();
+    startRunningPoll();
     S.update = boot.update || {};
     if (S.update.supported && S.update.auto_check && S.update.repo) {
       // Не задерживаем старт: проверяем релиз через секунду после отрисовки.

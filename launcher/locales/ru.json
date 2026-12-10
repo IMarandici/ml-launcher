@@ -64,6 +64,7 @@
   "profiles.not_installed": "Не установлен",
   "profiles.ready": "Готов",
   "profiles.running": "Запущен",
+  "profiles.game_stopped": "Игра завершена",
   "profiles.stop": "Остановить",
   "profiles.play_time": "В игре",
   "profiles.last_played": "Последний запуск",

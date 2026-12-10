@@ -64,6 +64,7 @@
   "profiles.not_installed": "Not installed",
   "profiles.ready": "Ready",
   "profiles.running": "Running",
+  "profiles.game_stopped": "Game closed",
   "profiles.stop": "Stop",
   "profiles.play_time": "Play time",
   "profiles.last_played": "Last played",
