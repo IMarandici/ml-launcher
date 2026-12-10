@@ -8,7 +8,11 @@ from __future__ import annotations
 
 import logging
 import sys
+from pathlib import Path
 from typing import Any
+
+STATIC_DIR = Path(__file__).with_name("static")
+WINDOW_ICON = STATIC_DIR / "icon.png"
 
 if sys.platform == "win32":
     # Статические импорты нужны PyInstaller: pywebview выбирает бэкенд динамически.
@@ -54,7 +58,12 @@ def run_window(app: Any, url: str, logger: logging.Logger | None = None) -> bool
             background_color="#0f1115",
         )
         # private_mode=False + storage_path держат кэш WebView2 внутри ROOT_DIR.
-        webview.start(private_mode=False, storage_path=str(storage))
+        # icon задаёт иконку окна; у собранного exe она уже вшита в ресурсы.
+        webview.start(
+            private_mode=False,
+            storage_path=str(storage),
+            icon=str(WINDOW_ICON) if WINDOW_ICON.exists() else None,
+        )
     except Exception as exc:  # noqa: BLE001
         logger.exception("Не удалось открыть встроенное окно: %s", exc)
         return False

@@ -16,6 +16,7 @@ if ($LASTEXITCODE -ne 0) { throw "Тесты не прошли, сборка о�
 Write-Host "[3/3] Сборка MLLauncher.exe..."
 python -m PyInstaller --noconfirm --clean --onefile --console `
     --name MLLauncher `
+    --icon "launcher/static/icon.ico" `
     --add-data "launcher/static;launcher/static" `
     --add-data "launcher/locales;launcher/locales" `
     run.py

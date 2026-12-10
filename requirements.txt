@@ -1,2 +1,4 @@
 pyinstaller>=6.0
 pywebview>=5.0
+# Только для scripts/make_icon.py (пересборка иконки приложения).
+pillow>=10.0

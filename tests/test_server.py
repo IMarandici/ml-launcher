@@ -79,6 +79,20 @@ class ServerTest(unittest.TestCase):
         self.assertIn("text/html", headers["Content-Type"])
         self.assertIn("Content-Security-Policy", headers)
 
+    def test_static_icon(self):
+        status, raw, headers = self.request("GET", "/static/icon.png")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Content-Type"], "image/png")
+        self.assertTrue(raw.startswith(b"\x89PNG"))
+
+        status, raw, headers = self.request("GET", "/static/icon.ico")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Content-Type"], "image/x-icon")
+        self.assertEqual(raw[:4], b"\x00\x00\x01\x00")
+
+        index = self.request("GET", "/")[1]
+        self.assertIn(b'href="/static/icon.png"', index)
+
     def test_static_js_has_utf8_glyphs(self):
         status, raw, headers = self.request("GET", "/static/app.js")
         self.assertEqual(status, 200)

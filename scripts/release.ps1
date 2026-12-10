@@ -10,7 +10,8 @@ param(
     [string]$Repo = "",
     [string]$Token = "",
     [string]$Notes = "",
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$Yes
 )
 
 $ErrorActionPreference = "Stop"
@@ -64,6 +65,25 @@ Write-Host "    size:   $((Get-Item -LiteralPath $exe).Length) bytes"
 Write-Host "[4/4] Publishing release..."
 $tag = "v$Version"
 $title = "ML Launcher $Version"
+
+Write-Host ""
+Write-Host "Release summary"
+Write-Host "  tag:    $tag"
+Write-Host "  repo:   $Repo"
+Write-Host "  asset:  $exe"
+Write-Host "  sha256: $hash"
+Write-Host "  size:   $((Get-Item -LiteralPath $exe).Length) bytes"
+
+# Публикация в GitHub всегда требует подтверждения. -Yes нужен только для
+# осознанной автоматизации (CI или заранее согласованный релиз).
+if (-not $Yes) {
+    $answer = Read-Host "Publish this release to GitHub? [y/N]"
+    if ($answer -notmatch '^(y|yes|д|да)$') {
+        Write-Host "Cancelled: nothing was published. The exe stays in dist\MLLauncher.exe."
+        exit 0
+    }
+}
+
 if ($Notes) {
     gh release create $tag $exe --repo $Repo --title $title --notes $Notes --latest
 } else {
