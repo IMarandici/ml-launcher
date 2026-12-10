@@ -454,7 +454,9 @@ function handleTaskFinished(task) {
     } else if (task.kind === "auth") {
       toast("success", t("accounts.auth_success"), (task.result && task.result.username) || "");
     } else if (task.kind === "import") {
-      toast("success", t("backups.imported"), (task.result && task.result.profile_id) || "");
+      const result = task.result || {};
+      const pack = (result.pack && result.pack.title) || result.profile_name || "";
+      toast("success", t("backups.imported"), pack);
     } else if (task.kind === "update") {
       toast("success", t("settings.updates_downloaded"),
         (task.result && task.result.version) || "");
@@ -2072,7 +2074,7 @@ function renderBackups(host) {
     try {
       const data = await api("/api/import/modrinth", { method: "POST", body: { url: reference } });
       trackTask(data.task);
-      toast("success", t("backups.modrinth_started"), data.profile && data.profile.name);
+      toast("success", t("backups.modrinth_started"), reference);
       if (input) input.value = "";
     } catch (err) {
       toast("error", t("common.error"), err.message);
@@ -2099,7 +2101,7 @@ function renderBackups(host) {
       const data = await result.json();
       if (!result.ok) throw new Error(data.error || `HTTP ${result.status}`);
       trackTask(data.task);
-      toast("success", t("backups.import_started"), data.profile && data.profile.name);
+      toast("success", t("backups.import_started"), file.name);
     } catch (err) { toast("error", t("common.error"), err.message); }
     finally {
       S.importBusy = false;

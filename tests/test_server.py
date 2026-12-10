@@ -369,6 +369,16 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(data["exports"][0]["file"], "pack.zip")
 
+    def wait_task(self, task_id, timeout=10):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            _, data = self.json("GET", f"/api/tasks/{task_id}")
+            task = data.get("task") or {}
+            if task.get("status") not in ("queued", "running"):
+                return task
+            time.sleep(0.02)
+        self.fail("task did not finish")
+
     def mrpack_bytes(self):
         import io
         import zipfile
@@ -412,13 +422,19 @@ class ServerTest(unittest.TestCase):
             "X-Filename": "pack.mrpack",
         })
         self.assertEqual(status, 200)
-        self.assertEqual(data["format"], "mrpack")
-        self.assertEqual(data["profile"]["loader"], "fabric")
-        self.assertEqual(data["profile"]["mc_version"], "1.20.1")
-        directory = self.app.paths.profile_dir(data["profile"]["id"])
+        # Ответ приходит сразу, работа идёт в задаче.
+        self.assertIn("task", data)
+        task = self.wait_task(data["task"]["id"])
+        self.assertEqual(task["status"], "done", task.get("error"))
+        result = task["result"]
+        self.assertEqual(result["format"], "mrpack")
+        profile_id = result["profile_id"]
+        profile = self.app.profiles.get(profile_id)
+        self.assertEqual(profile["loader"], "fabric")
+        self.assertEqual(profile["mc_version"], "1.20.1")
+        directory = self.app.paths.profile_dir(profile_id)
         self.assertTrue((directory / "mods" / "sodium.jar").is_file())
         self.assertTrue((directory / "config" / "x.txt").is_file())
-        self.assertIn(data["task"]["kind"], ("import", "install"))
 
     def test_import_modrinth_link(self):
         calls = []
@@ -437,10 +453,16 @@ class ServerTest(unittest.TestCase):
             "url": "https://modrinth.com/modpack/fabulously-optimized",
         })
         self.assertEqual(status, 200)
-        self.assertEqual(data["format"], "mrpack")
-        self.assertEqual(data["pack"]["title"], "Fabulously Optimized")
+        self.assertIn("task", data)
+        task = self.wait_task(data["task"]["id"])
+        self.assertEqual(task["status"], "done", task.get("error"))
+        result = task["result"]
+        self.assertEqual(result["format"], "mrpack")
+        self.assertEqual(result["pack"]["title"], "Fabulously Optimized")
         self.assertEqual(calls[0][1], "b" * 40)
-        self.assertTrue((self.app.paths.profile_dir(data["profile"]["id"]) / "mods" / "sodium.jar").is_file())
+        self.assertTrue(
+            (self.app.paths.profile_dir(result["profile_id"]) / "mods" / "sodium.jar").is_file()
+        )
 
     def test_import_modrinth_link_requires_reference(self):
         status, data = self.json("POST", "/api/import/modrinth", {"url": "  "})
@@ -463,11 +485,13 @@ class ServerTest(unittest.TestCase):
             "X-Filename": "pack.zip",
         })
         self.assertEqual(status, 200)
-        self.assertNotEqual(data["profile"]["id"], profile["id"])
+        task = self.wait_task(data["task"]["id"])
+        self.assertEqual(task["status"], "done", task.get("error"))
+        result = task["result"]
+        self.assertNotEqual(result["profile_id"], profile["id"])
         self.assertTrue(
-            (self.app.paths.profile_dir(data["profile"]["id"]) / "mods" / "a.jar").is_file()
+            (self.app.paths.profile_dir(result["profile_id"]) / "mods" / "a.jar").is_file()
         )
-        self.assertIn(data["task"]["kind"], ("import", "install"))
 
     def test_unknown_api_route(self):
         status, data = self.json("GET", "/api/nope")

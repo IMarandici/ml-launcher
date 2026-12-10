@@ -18,6 +18,7 @@ from typing import Any, Callable
 from .app import App
 from .archive import ArchiveError
 from .net import DEFAULT_MIRROR
+from .tasks import TaskCancelled, TaskSlice
 from .updates import UpdateError
 from .util import parse_size, read_json, safe_filename
 from .paths import PathEscapeError, validate_id
@@ -502,14 +503,10 @@ def dispatch(h: "BaseHTTPRequestHandler", state: ServerState, method: str,
             safe += ".zip"
         target = paths.join(paths.temp, f"import-{os.urandom(4).hex()}-{safe}")
         target.write_bytes(raw)
-        try:
-            result = app.archive.import_archive(target, task=None)
-        except Exception:
-            target.unlink(missing_ok=True)
-            raise
-        profile = result["profile"]
-        task = _submit_import(app, profile, target)
-        return {"profile": profile, "task": task.to_dict(), "format": result.get("format", "mlpack")}
+        # Разбор архива и установка идут в задаче: интерфейс сразу видит
+        # прогресс, а не ждёт ответа HTTP.
+        task = _submit_archive_import(app, target, safe)
+        return {"task": task.to_dict()}
 
     if parts == ["import", "modrinth"] and method == "POST":
         reference = str(
@@ -517,34 +514,8 @@ def dispatch(h: "BaseHTTPRequestHandler", state: ServerState, method: str,
         ).strip()
         if not reference:
             raise ApiError("Укажите ссылку на сборку Modrinth")
-        try:
-            found = app.archive.modrinth_pack_url(reference)
-        except ArchiveError as exc:
-            raise ApiError(str(exc), 400) from exc
-        safe = safe_filename(found.get("filename") or "pack.mrpack", "pack.mrpack")
-        if not safe.lower().endswith(".mrpack"):
-            safe += ".mrpack"
-        target = paths.join(paths.temp, f"import-{os.urandom(4).hex()}-{safe}")
-        try:
-            app.http.download(
-                found["url"], target,
-                sha1=found.get("sha1"), size=found.get("size"),
-            )
-            result = app.archive.import_archive(target, task=None)
-        except Exception:
-            target.unlink(missing_ok=True)
-            raise
-        profile = result["profile"]
-        task = _submit_import(app, profile, target)
-        return {
-            "profile": profile,
-            "task": task.to_dict(),
-            "format": result.get("format", "mlpack"),
-            "pack": {
-                "title": found.get("title") or profile.get("name"),
-                "version": found.get("version") or "",
-            },
-        }
+        task = _submit_modrinth_import(app, reference)
+        return {"task": task.to_dict()}
 
     if parts == ["export", "download"] and method == "GET":
         name = (query.get("file") or [""])[0]
@@ -623,8 +594,7 @@ def _submit_install(app: App, profile_id: str):
 
 
 def _submit_import(app: App, profile: dict, target: Path) -> Any:
-    """Ставит в очередь установку версии/загрузчика и восстановление файлов."""
-
+    """Устаревший путь: оставлен для совместимости с тестами."""
     def run(task: Any) -> dict:
         task.progress(2, stage="import.install")
         app.profiles.install(profile["id"], task)
@@ -633,6 +603,93 @@ def _submit_import(app: App, profile: dict, target: Path) -> Any:
         return {"profile_id": profile["id"], "restored": restored}
 
     return app.tasks.submit("import", f"Импорт: {profile.get('name')}", run)
+
+
+def _run_archive_import(app: App, task: Any, target: Path) -> dict:
+    """Разбор архива, установка версии/загрузчика и восстановление файлов."""
+    result = app.archive.import_archive(target, task=TaskSlice(task, 2, 55))
+    profile = result["profile"]
+    task.progress(56, stage="import.install", detail=profile.get("name") or "")
+    try:
+        app.profiles.install(profile["id"], TaskSlice(task, 56, 96))
+        restored = app.archive.restore_mods(profile["id"], TaskSlice(task, 96, 99))
+    except TaskCancelled:
+        # Отменённый импорт не должен оставлять полуустановленный профиль.
+        app.profiles.delete(profile["id"], keep_files=False)
+        raise
+    target.unlink(missing_ok=True)
+    task.progress(100, stage="import.done", detail=profile.get("name") or "")
+    return {
+        "profile_id": profile["id"],
+        "profile_name": profile.get("name"),
+        "restored": restored,
+        "format": result.get("format", "mlpack"),
+    }
+
+
+def _submit_archive_import(app: App, target: Path, label: str) -> Any:
+    def run(task: Any) -> dict:
+        task.progress(1, stage="import.extract", detail=label)
+        try:
+            return _run_archive_import(app, task, target)
+        except TaskCancelled:
+            target.unlink(missing_ok=True)
+            raise
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise
+
+    return app.tasks.submit("import", f"Импорт: {label}", run, meta={"archive": target.name})
+
+
+def _submit_modrinth_import(app: App, reference: str) -> Any:
+    active = app.tasks.find_active(
+        "import", lambda task: task.meta.get("reference") == reference
+    )
+    if active is not None:
+        return active
+
+    def run(task: Any) -> dict:
+        task.progress(1, stage="import.resolve", detail=reference)
+        found = app.archive.modrinth_pack_url(reference)
+        task.check_cancelled()
+        safe = safe_filename(found.get("filename") or "pack.mrpack", "pack.mrpack")
+        if not safe.lower().endswith(".mrpack"):
+            safe += ".mrpack"
+        target = app.paths.join(app.paths.temp, f"import-{os.urandom(4).hex()}-{safe}")
+
+        def progress(done: int, total: int) -> None:
+            if total:
+                task.progress(
+                    2 + 8 * done / total,
+                    stage="import.download_pack",
+                    detail=f"{done // 1024} / {total // 1024} КБ",
+                )
+
+        try:
+            app.http.download(
+                found["url"], target,
+                sha1=found.get("sha1"), size=found.get("size"),
+                progress=progress, guard=task.check_cancelled,
+            )
+            task.check_cancelled()
+            result = _run_archive_import(app, task, target)
+        except TaskCancelled:
+            target.unlink(missing_ok=True)
+            raise
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise
+        result["pack"] = {
+            "title": found.get("title") or result.get("profile_name"),
+            "version": found.get("version") or "",
+        }
+        return result
+
+    title = f"Импорт Modrinth: {reference}"
+    if len(title) > 80:
+        title = title[:77] + "…"
+    return app.tasks.submit("import", title, run, meta={"reference": reference})
 
 
 def _submit_update_download(app: App, info: dict | None = None) -> Any:

@@ -71,6 +71,46 @@ class TaskCancelled(Exception):
     pass
 
 
+class TaskSlice:
+    """Прокси задачи: сжимает проценты в диапазон [low, high].
+
+    Нужен, когда внутри одной задачи несколько этапов (скачать сборку,
+    распаковать, установить версию): каждый этап сообщает 0–100 %, а
+    пользователь видит общий прогресс без скачков назад.
+    """
+
+    def __init__(self, task: "Task", low: float, high: float):
+        object.__setattr__(self, "_task", task)
+        object.__setattr__(self, "_low", float(low))
+        object.__setattr__(self, "_high", float(high))
+        object.__setattr__(self, "_last", -1.0)
+
+    def progress(self, percent: float | None = None, *, stage: str | None = None,
+                 detail: str | None = None) -> None:
+        mapped = None
+        if percent is not None:
+            value = max(0.0, min(100.0, float(percent)))
+            mapped = self._low + (self._high - self._low) * value / 100
+            # Внутри этапа проценты иногда идут с шагом назад (разные фазы
+            # установки) — наружу отдаём только рост.
+            mapped = max(mapped, self._last)
+            object.__setattr__(self, "_last", mapped)
+        self._task.progress(mapped, stage=stage, detail=detail)
+
+    def log(self, message: str) -> None:
+        self._task.log(message)
+
+    def check_cancelled(self) -> None:
+        self._task.check_cancelled()
+
+    @property
+    def cancelled(self) -> bool:
+        return self._task.cancelled
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._task, name)
+
+
 class TaskManager:
     def __init__(self, max_tasks: int = 80):
         self._tasks: dict[str, Task] = {}
