@@ -1531,37 +1531,41 @@ function renderSettings(host) {
       </div>
     </div>
     <form id="settingsForm">
-      <div class="settings-grid">
+      <div class="settings-layout">
+        <div class="settings-col">
         <div class="card">
-          <div class="card-title">${esc(t("settings.language"))}</div>
+          <div class="card-title">${esc(t("settings.general"))}</div>
           <div class="field">
+            <label>${esc(t("settings.language"))}</label>
             <select class="select" name="language">
               ${(S.boot.languages || []).map((l) => `<option value="${esc(l.code)}" ${l.code === S.lang ? "selected" : ""}>${esc(l.native)} (${esc(l.code)})</option>`).join("")}
             </select>
             <div class="hint">${esc(t("settings.language_hint"))}</div>
           </div>
+          <div class="divider"></div>
           <div class="field">
             <label>${esc(t("settings.root"))}</label>
-            <div class="kv"><span>ROOT_DIR</span><span class="filename">${esc((S.boot.app && S.boot.app.root) || "")}</span></div>
-            <button type="button" class="btn btn-sm" id="openRootBtn">${svg("folder", 14)} ${esc(t("common.open_folder"))}</button>
+            <div class="path-box" title="${esc((S.boot.app && S.boot.app.root) || "")}">${esc((S.boot.app && S.boot.app.root) || "")}</div>
             <div class="hint">${esc(t("settings.root_hint"))}</div>
           </div>
-          <div class="field">
+          <div class="settings-actions">
+            <button type="button" class="btn btn-sm" id="openRootBtn">${svg("folder", 14)} ${esc(t("common.open_folder"))}</button>
             <button type="button" class="btn btn-sm" id="reloadLocales">${svg("refresh", 14)} ${esc(t("settings.reload_locales"))}</button>
           </div>
         </div>
 
         <div class="card">
-          <div class="card-title">${esc(t("settings.memory"))}</div>
+          <div class="card-title">${esc(t("settings.memory_window"))}</div>
           <div class="row">
             <div class="field"><label>${esc(t("settings.xms"))}</label><input class="input" name="xms" value="${esc(memory.xms || "2G")}"></div>
             <div class="field"><label>${esc(t("settings.xmx"))}</label><input class="input" name="xmx" value="${esc(memory.xmx || "4G")}"></div>
           </div>
           <div class="field">
             <label>${esc(t("settings.jvm_args"))}</label>
-            <textarea class="textarea" name="jvm_args">${esc(memory.jvm_args || "")}</textarea>
+            <textarea class="textarea compact" name="jvm_args" rows="3">${esc(memory.jvm_args || "")}</textarea>
           </div>
-          <div class="card-title" style="margin-top:6px">${esc(t("settings.window"))}</div>
+          <div class="divider"></div>
+          <div class="card-sub">${esc(t("settings.window"))}</div>
           <div class="row">
             <div class="field"><label>${esc(t("settings.width"))}</label><input class="input" type="number" name="width" min="0" max="10000" value="${esc(windowCfg.width || 0)}"></div>
             <div class="field"><label>${esc(t("settings.height"))}</label><input class="input" type="number" name="height" min="0" max="10000" value="${esc(windowCfg.height || 0)}"></div>
@@ -1569,13 +1573,13 @@ function renderSettings(host) {
         </div>
 
         <div class="card">
-          <div class="card-title">${esc(t("settings.downloads"))}</div>
+          <div class="card-title">${esc(t("settings.downloads_java"))}</div>
           <div class="row">
             <div class="field"><label>${esc(t("settings.concurrency"))}</label><input class="input" type="number" name="concurrency" min="1" max="16" value="${esc(downloads.concurrency || 8)}"></div>
             <div class="field"><label>${esc(t("settings.retries"))}</label><input class="input" type="number" name="retries" min="1" max="6" value="${esc(downloads.retries || 3)}"></div>
           </div>
           <div class="divider"></div>
-          <div class="card-title">${esc(t("settings.java"))}</div>
+          <div class="card-sub">${esc(t("settings.java"))}</div>
           <div class="field">
             <label>${esc(t("settings.java_path"))}</label>
             <input class="input" name="java_path" value="${esc(config.java_path || "")}" placeholder="runtimes/java-21/bin/javaw.exe">
@@ -1583,6 +1587,24 @@ function renderSettings(host) {
           </div>
         </div>
 
+        <div class="card">
+          <div class="card-title">${esc(t("settings.integrations"))}</div>
+          <div class="field">
+            <label>${esc(t("settings.cf_key"))}</label>
+            <input class="input" type="password" name="curseforge_api_key" placeholder="${config.curseforge_api_key_set ? "••••••••" : "$2a$10$..."}">
+            <div class="hint">${esc(t("settings.cf_hint"))}</div>
+          </div>
+          <div class="divider"></div>
+          <div class="card-sub">${esc(t("settings.ms"))}</div>
+          <div class="field">
+            <label>${esc(t("settings.ms_client_id"))}</label>
+            <input class="input" name="microsoft_client_id" value="${esc(config.microsoft_client_id || "")}" placeholder="c36a9fb6-4f2a-41ff-90bd-ae7cc92031eb">
+            <div class="hint">${esc(t("settings.ms_hint"))}</div>
+          </div>
+        </div>
+        </div>
+
+        <div class="settings-col">
         <div class="card">
           <div class="card-title">${esc(t("settings.network"))}</div>
           <div class="field">
@@ -1611,22 +1633,6 @@ function renderSettings(host) {
           <div class="field">
             <button type="button" class="btn btn-sm" id="testNetworkBtn">${svg("refresh", 14)} ${esc(t("settings.test"))}</button>
             <div id="netResult" class="net-result" hidden></div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-title">${esc(t("settings.cf"))}</div>
-          <div class="field">
-            <label>${esc(t("settings.cf_key"))}</label>
-            <input class="input" type="password" name="curseforge_api_key" placeholder="${config.curseforge_api_key_set ? "••••••••" : "$2a$10$..."}">
-            <div class="hint">${esc(t("settings.cf_hint"))}</div>
-          </div>
-          <div class="divider"></div>
-          <div class="card-title">${esc(t("settings.ms"))}</div>
-          <div class="field">
-            <label>${esc(t("settings.ms_client_id"))}</label>
-            <input class="input" name="microsoft_client_id" value="${esc(config.microsoft_client_id || "")}" placeholder="c36a9fb6-4f2a-41ff-90bd-ae7cc92031eb">
-            <div class="hint">${esc(t("settings.ms_hint"))}</div>
           </div>
         </div>
 
@@ -1668,6 +1674,7 @@ function renderSettings(host) {
           <div class="kv"><span>Modrinth</span><span class="muted">api.modrinth.com</span></div>
           <div class="kv"><span>CurseForge</span><span class="muted">api.curseforge.com</span></div>
           <div class="kv"><span>Java</span><span class="muted">launchermeta.mojang.com · Adoptium</span></div>
+        </div>
         </div>
       </div>
     </form>`;
