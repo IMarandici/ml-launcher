@@ -259,6 +259,7 @@
   "settings.updates_downloaded": "Обновление скачано",
   "settings.updates_restarting": "Лаунчер перезапустится с новой версией",
   "settings.about": "О лаунчере",
+  "settings.version": "Версия {version}",
   "settings.about_text": "ML Launcher не требует собственного сервера и работает с публичными API Mojang, Modrinth, CurseForge и Adoptium. Файлы Minecraft, Forge и Fabric можно загружать через зеркала Millida и BMCLAPI.",
   "backups.title": "Сборки",
   "backups.subtitle": "Экспорт профилей в .zip и импорт сборок ML Launcher и Modrinth (.mrpack)",

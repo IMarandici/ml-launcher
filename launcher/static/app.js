@@ -1655,9 +1655,15 @@ function renderSettings(host) {
 
         <div class="card">
           <div class="card-title">${esc(t("settings.about"))}</div>
+          <div class="about-app">
+            <img class="about-icon" src="/static/icon.png" alt="ML Launcher" width="54" height="54">
+            <div class="about-meta">
+              <strong>${esc(t("app.name"))}</strong>
+              <span>${esc(t("settings.version", { version: (S.boot.app && S.boot.app.version) || "" }))}</span>
+            </div>
+          </div>
           <p class="hint" style="line-height:1.7">${esc(t("settings.about_text"))}</p>
           <div class="divider"></div>
-          <div class="kv"><span>${esc(t("app.name"))}</span><span>${esc((S.boot.app && S.boot.app.version) || "")}</span></div>
           <div class="kv"><span>Mojang</span><span class="muted">piston-meta.mojang.com</span></div>
           <div class="kv"><span>Modrinth</span><span class="muted">api.modrinth.com</span></div>
           <div class="kv"><span>CurseForge</span><span class="muted">api.curseforge.com</span></div>

@@ -450,10 +450,15 @@ img { max-width: 100%; }
 }
 #updateResult .kv { border-bottom: 0; padding: 2px 0; }
 #updateResult .badge { align-self: flex-start; margin-top: 4px; }
+.about-app { display: flex; align-items: center; gap: 13px; margin-bottom: 12px; }
+.about-icon { width: 54px; height: 54px; border-radius: 13px; box-shadow: 0 8px 24px rgba(16, 185, 129, 0.22); }
+.about-meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.about-meta strong { font-size: 15px; }
+.about-meta span { color: var(--muted-2); font-size: 12px; }
+
 .update-notes {
   width: 100%;
-  margin-top: 4px;
-  padding: 10px 12px;
+  margin-top: 4px;  padding: 10px 12px;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--border);
