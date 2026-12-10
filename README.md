@@ -253,7 +253,7 @@ python -m launcher --root D:\MLData
 python -m unittest discover -s tests
 ```
 
-Покрыто 211 тестами: изоляция путей (включая Windows-пути с префиксом `\\?\`),
+Покрыто 212 тестами: изоляция путей (включая Windows-пути с префиксом `\\?\`),
 конфиг и переключение ru/en, разбор манифестов Mojang, выбор classpath/launch jar,
 профили и загрузчики, экспорт/импорт, аккаунты (включая мок Microsoft-цепочки),
 Modrinth/CurseForge с моками, HTTP-клиент с зеркалами/прокси/fallback, подбор

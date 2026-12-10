@@ -35,6 +35,10 @@ body {
     radial-gradient(1200px 600px at 85% -10%, rgba(52, 211, 153, 0.10), transparent 60%),
     radial-gradient(900px 500px at -10% 110%, rgba(139, 92, 246, 0.10), transparent 60%),
     var(--bg);
+  /* Фон body растягивается на весь документ; без этих двух строк градиент
+     повторялся на каждом экране при прокрутке. */
+  background-repeat: no-repeat;
+  background-attachment: fixed;
   color: var(--text);
   font-family: var(--font);
   font-size: 14px;

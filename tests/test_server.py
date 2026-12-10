@@ -93,6 +93,14 @@ class ServerTest(unittest.TestCase):
         index = self.request("GET", "/")[1]
         self.assertIn(b'href="/static/icon.png"', index)
 
+    def test_static_css_background_does_not_repeat(self):
+        status, raw, _ = self.request("GET", "/static/style.css")
+        self.assertEqual(status, 200)
+        text = raw.decode("utf-8")
+        # Иначе градиент фона повторялся на каждом экране при прокрутке.
+        self.assertIn("background-repeat: no-repeat", text)
+        self.assertIn("background-attachment: fixed", text)
+
     def test_static_js_has_utf8_glyphs(self):
         status, raw, headers = self.request("GET", "/static/app.js")
         self.assertEqual(status, 200)
