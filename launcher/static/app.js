@@ -18,6 +18,8 @@ const S = {
   hintPending: false,
   hintVisible: false,
   importBusy: false,
+  dismissed: new Set(),
+  dockMinimized: false,
   update: null,
   updateBusy: false,
   mods: {
@@ -59,6 +61,8 @@ const ICONS = {
   upload: '<path d="M12 21V9"/><path d="m7 14 5-5 5 5"/><path d="M4 4h16"/>',
   box: '<path d="M12 3 3 8v8l9 5 9-5V8z"/><path d="m3 8 9 5 9-5"/><path d="M12 21v-8"/>',
   spark: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
+  "chevron-down": '<path d="m6 9 6 6 6-6"/>',
+  "chevron-up": '<path d="m18 15-6-6-6 6"/>',
 };
 
 function svg(name, size = 18) {
@@ -160,8 +164,10 @@ function toast(kind, title, message = "", actionHtml = "") {
   const icon = kind === "error" ? "alert" : kind === "success" ? "check" : "spark";
   node.innerHTML = `
     <div class="t-icon">${svg(icon, 17)}</div>
-    <div class="t-body"><strong>${esc(title)}</strong>${message ? `<span>${esc(message)}</span>` : ""}${actionHtml}</div>`;
+    <div class="t-body"><strong>${esc(title)}</strong>${message ? `<span>${esc(message)}</span>` : ""}${actionHtml}</div>
+    <button class="toast-close" type="button" aria-label="${esc(t("common.close"))}" title="${esc(t("common.close"))}">×</button>`;
   host.appendChild(node);
+  node.querySelector(".toast-close")?.addEventListener("click", () => node.remove());
   setTimeout(() => {
     node.style.opacity = "0";
     node.style.transition = "opacity .25s";
@@ -468,7 +474,8 @@ function handleTaskFinished(task) {
 function renderDock() {
   const dock = el("taskDock");
   const tasks = Array.from(S.tasks.values())
-    .filter((task) => task.status === "running" || task.status === "queued" || task.status === "error")
+    .filter((task) => (task.status === "running" || task.status === "queued" || task.status === "error")
+      && !S.dismissed.has(task.id))
     .slice(0, 3);
   if (!tasks.length) {
     dock.hidden = true;
@@ -476,7 +483,19 @@ function renderDock() {
     return;
   }
   dock.hidden = false;
-  dock.innerHTML = tasks.map((task) => {
+  const minimized = !!S.dockMinimized;
+  const head = `
+    <div class="dock-head">
+      <span class="dock-title">${svg("spark", 14)} ${esc(t("tasks.dock"))} <span class="badge">${tasks.length}</span></span>
+      <span class="dock-buttons">
+        <button class="dock-btn" type="button" data-dock-toggle
+          title="${esc(minimized ? t("tasks.expand") : t("tasks.collapse"))}"
+          aria-label="${esc(minimized ? t("tasks.expand") : t("tasks.collapse"))}">${svg(minimized ? "chevron-up" : "chevron-down", 15)}</button>
+        ${minimized ? "" : `<button class="dock-btn" type="button" data-dock-hide
+          title="${esc(t("tasks.hide_all"))}" aria-label="${esc(t("tasks.hide_all"))}">${svg("x", 15)}</button>`}
+      </span>
+    </div>`;
+  const cards = tasks.map((task) => {
     const statusKey = task.status === "error" ? "tasks.error" : task.status === "queued" ? "tasks.queued" : "tasks.active";
     const stage = task.stage ? t(`stage.${task.stage}`) : "";
     const detail = task.detail || "";
@@ -485,19 +504,46 @@ function renderDock() {
       <div class="task-card ${task.status === "error" ? "error" : ""}">
         <div class="t-head">
           <div class="t-title">${esc(task.title)}</div>
-          <span class="badge ${task.status === "error" ? "red" : "green"}">${esc(t(statusKey))}</span>
+          <div class="t-head-right">
+            <span class="badge ${task.status === "error" ? "red" : "green"}">${esc(t(statusKey))}</span>
+            <button class="dock-btn" type="button" data-task-dismiss="${esc(task.id)}"
+              title="${esc(t("common.close"))}" aria-label="${esc(t("common.close"))}">${svg("x", 13)}</button>
+          </div>
         </div>
         <div class="t-stage"><span>${esc(stage)}</span><span>${percent.toFixed(0)}%</span></div>
         <div class="progress ${task.status === "error" ? "error" : ""}"><div style="width:${percent}%"></div></div>
         ${detail ? `<div class="t-stage" style="margin-top:6px"><span>${esc(detail)}</span></div>` : ""}
         ${task.status === "error" && task.error ? `<div class="t-error">${esc(task.error)}</div>` : ""}
-        <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:8px">
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:8px">
           ${task.logs && task.logs.length ? `<button class="link-btn" data-task-log="${esc(task.id)}">${esc(t("tasks.log"))}</button>` : ""}
           ${task.status === "running" || task.status === "queued" ? `<button class="link-btn" style="color:var(--danger)" data-task-cancel="${esc(task.id)}">${esc(t("tasks.cancel"))}</button>` : ""}
         </div>
       </div>`;
   }).join("");
 
+  dock.innerHTML = minimized
+    ? `<div class="dock-pill">${head}</div>`
+    : `<div class="dock-panel">${head}${cards}</div>`;
+
+  qsa("[data-dock-toggle]", dock).forEach((btn) => {
+    btn.addEventListener("click", () => {
+      S.dockMinimized = !S.dockMinimized;
+      try { localStorage.setItem("ml.dock.minimized", S.dockMinimized ? "1" : "0"); } catch (err) { /* ignore */ }
+      renderDock();
+    });
+  });
+  qsa("[data-dock-hide]", dock).forEach((btn) => {
+    btn.addEventListener("click", () => {
+      tasks.forEach((task) => S.dismissed.add(task.id));
+      renderDock();
+    });
+  });
+  qsa("[data-task-dismiss]", dock).forEach((btn) => {
+    btn.addEventListener("click", () => {
+      S.dismissed.add(btn.dataset.taskDismiss);
+      renderDock();
+    });
+  });
   qsa("[data-task-cancel]", dock).forEach((btn) => {
     btn.addEventListener("click", async () => {
       try { await api(`/api/tasks/${btn.dataset.taskCancel}/cancel`, { method: "POST" }); } catch (err) { /* ignore */ }
@@ -2137,6 +2183,7 @@ function renderLangSwitch() {
 /* ================================================================== boot */
 async function init() {
   applyStaticTranslations();
+  try { S.dockMinimized = localStorage.getItem("ml.dock.minimized") === "1"; } catch (err) { /* ignore */ }
   qsa(".nav-item").forEach((btn) => {
     btn.addEventListener("click", () => navigate(btn.dataset.view));
   });

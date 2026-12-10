@@ -115,6 +115,9 @@ class ServerTest(unittest.TestCase):
         self.assertIn("S.importBusy", text)
         self.assertIn("pollRunning", text)
         self.assertIn("startRunningPoll", text)
+        self.assertIn("data-dock-toggle", text)
+        self.assertIn("data-task-dismiss", text)
+        self.assertIn("toast-close", text)
 
     def test_bootstrap(self):
         status, data = self.json("GET", "/api/bootstrap")
