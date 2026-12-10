@@ -234,6 +234,34 @@ class UpdatesTest(unittest.TestCase):
         self.assertIn('"--root"', script)
         self.assertIn("1.4.0", script)
 
+    def test_clean_environment_drops_pyinstaller_vars(self):
+        import os
+
+        from launcher.updates import clean_environment
+
+        injected = {
+            "_PYI_PARENT_PROCESS_LEVEL": "1",
+            "_PYI_APPLICATION_HOME_DIR": r"C:\Temp\_MEI123",
+            "_PYI_ARCHIVE_FILE": r"C:\App\app.exe",
+            "_MEIPASS": r"C:\Temp\_MEI123",
+            "_MEIPASS2": "legacy",
+            "ML_CLEAN_TEST": "keep",
+        }
+        saved = {key: os.environ.get(key) for key in injected}
+        try:
+            os.environ.update(injected)
+            env = clean_environment()
+            for key in ("_PYI_PARENT_PROCESS_LEVEL", "_PYI_APPLICATION_HOME_DIR",
+                        "_PYI_ARCHIVE_FILE", "_MEIPASS", "_MEIPASS2"):
+                self.assertNotIn(key, env)
+            self.assertEqual(env.get("ML_CLEAN_TEST"), "keep")
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
     def test_pending_ignores_missing_file(self):
         info = self.service.check(current="1.3.1")
         pending = self.service.download(Task(id="t5", kind="update", title="x"), info=info)

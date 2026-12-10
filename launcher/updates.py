@@ -459,6 +459,22 @@ def _human(size: int) -> str:
     return f"{value:.1f} ГБ"
 
 
+# PyInstaller onefile выставляет эти переменные своему дочернему процессу.
+# Если передать их новому exe, bootloader решит, что уже распакован, и
+# попытается работать из удалённого каталога _MEI — процесс сразу завершится.
+PYI_ENV_KEYS = {"_MEIPASS", "_MEIPASS2"}
+PYI_ENV_PREFIXES = ("_PYI_",)
+
+
+def clean_environment() -> dict[str, str]:
+    env: dict[str, str] = {}
+    for key, value in os.environ.items():
+        if key in PYI_ENV_KEYS or key.startswith(PYI_ENV_PREFIXES):
+            continue
+        env[key] = value
+    return env
+
+
 def _spawn(script: Path) -> None:
     """Запускает скрипт обновления отдельно от текущего процесса."""
     if os.name != "nt":
@@ -479,4 +495,5 @@ def _spawn(script: Path) -> None:
         ],
         creationflags=creationflags,
         close_fds=True,
+        env=clean_environment(),
     )
