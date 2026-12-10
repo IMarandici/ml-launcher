@@ -14,9 +14,12 @@ python -m unittest discover -s tests
 if ($LASTEXITCODE -ne 0) { throw "Тесты не прошли, сборка остановлена" }
 
 Write-Host "[3/3] Сборка MLLauncher.exe..."
+python scripts/make_version_info.py
+if ($LASTEXITCODE -ne 0) { throw "Не удалось создать version_info.txt" }
 python -m PyInstaller --noconfirm --clean --onefile --console `
     --name MLLauncher `
     --icon "launcher/static/icon.ico" `
+    --version-file "build/version_info.txt" `
     --add-data "launcher/static;launcher/static" `
     --add-data "launcher/locales;launcher/locales" `
     run.py

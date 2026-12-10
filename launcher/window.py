@@ -26,15 +26,32 @@ if sys.platform == "win32":
 
 
 def hide_console() -> None:
-    """Прячет консольное окно у собранного exe (для запуска как приложения)."""
+    """Убирает консоль у собранного exe (для запуска как приложения)."""
     if sys.platform != "win32" or not getattr(sys, "frozen", False):
         return
     try:
         import ctypes
 
-        handle = ctypes.windll.kernel32.GetConsoleWindow()
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.GetConsoleWindow()
         if handle:
             ctypes.windll.user32.ShowWindow(handle, 0)
+        # ShowWindow скрывает окно, но кнопка консоли в панели задач может
+        # остаться. FreeConsole уничтожает консоль вместе с этой кнопкой
+        # (терминал, из которого запустили exe, при этом не закрывается).
+        kernel32.FreeConsole()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def prepare_taskbar() -> None:
+    """Своя AppUserModelID: панель задач группирует окно как ML Launcher."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ML.Launcher")
     except Exception:  # noqa: BLE001
         pass
 
@@ -51,6 +68,7 @@ def run_window(app: Any, url: str, logger: logging.Logger | None = None) -> bool
     storage = app.paths.root / "webview"
     try:
         storage.mkdir(parents=True, exist_ok=True)
+        prepare_taskbar()
         webview.create_window(
             "ML Launcher",
             url,
