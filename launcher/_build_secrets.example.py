@@ -5,5 +5,5 @@
 Файл с секретами в git не попадает (см. .gitignore).
 """
 
-REPO = "owner/ml-launcher"
+REPO = "IMarandici/ml-launcher"
 TOKEN = ""

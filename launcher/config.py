@@ -34,7 +34,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "check_updates": True,
     "updates": {
         # Репозиторий GitHub с релизами (приватный или публичный).
-        "repo": "",
+        "repo": "IMarandici/ml-launcher",
         # Токен нужен только для приватного репозитория. Если пусто,
         # используется переменная ML_UPDATE_TOKEN или вшитый при сборке.
         "token": "",
