@@ -650,6 +650,17 @@ img { max-width: 100%; }
 .accounts-add-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .accounts-add-col .btn { margin-top: auto; align-self: flex-start; }
 .accounts-side { position: sticky; top: 0; }
+
+.builds-layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 14px; align-items: start; }
+.builds-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.builds-layout .card { padding: 16px 18px; }
+.builds-layout .field { margin-bottom: 10px; }
+.builds-layout .field:last-child { margin-bottom: 0; }
+.builds-import { display: flex; flex-direction: column; gap: 8px; }
+.builds-import .hint { margin: 0; }
+.builds-import .divider { margin: 10px 0; }
+.builds-import .btn { align-self: flex-start; }
+.builds-main .installed-table td { padding: 7px 10px; }
 .skin-card { display: flex; flex-direction: column; gap: 12px; }
 .skin-card .card-title { margin-bottom: 0; }
 .skin-stage {
@@ -689,6 +700,10 @@ img { max-width: 100%; }
 .link-btn { border: 0; background: none; color: var(--accent); padding: 0; font-size: 12px; }
 .link-btn:hover { text-decoration: underline; }
 code { background: rgba(255,255,255,.06); padding: 1px 5px; border-radius: 4px; font-size: 11.5px; }
+
+@media (max-width: 1100px) {
+  .builds-layout { grid-template-columns: minmax(0, 1fr); }
+}
 
 @media (max-width: 1240px) {
   .accounts-layout { grid-template-columns: minmax(0, 1fr); }

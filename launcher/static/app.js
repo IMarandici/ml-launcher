@@ -2012,38 +2012,37 @@ function renderBackups(host) {
         <p class="sub">${esc(t("backups.subtitle"))}</p>
       </div>
     </div>
-    <div class="split">
-      <div class="card">
-        <div class="card-title">${esc(t("backups.export"))}</div>
-        ${S.profiles.length ? `
-          <div class="field">
-            <label>${esc(t("backups.profile"))}</label>
-            <select class="select" id="exportProfile">
-              ${S.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === S.backupProfileId ? "selected" : ""}>${esc(p.name)} · ${esc(p.mc_version)}</option>`).join("")}
-            </select>
-          </div>
-          <div class="field"><label class="check"><input type="checkbox" id="exportSaves"> ${esc(t("backups.include_saves"))}</label></div>
-          <button class="btn btn-primary" id="doExportBtn">${svg("archive", 16)} ${esc(t("backups.export_btn"))}</button>`
-          : `<p class="muted" style="font-size:12.5px">${esc(t("profiles.empty"))}</p>`}
+    <div class="builds-layout">
+      <div class="builds-main">
+        <div class="card">
+          <div class="card-title">${esc(t("backups.export"))}</div>
+          ${S.profiles.length ? `
+            <div class="field">
+              <label>${esc(t("backups.profile"))}</label>
+              <select class="select" id="exportProfile">
+                ${S.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === S.backupProfileId ? "selected" : ""}>${esc(p.name)} · ${esc(p.mc_version)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="field"><label class="check"><input type="checkbox" id="exportSaves"> ${esc(t("backups.include_saves"))}</label></div>
+            <button class="btn btn-primary" id="doExportBtn">${svg("archive", 16)} ${esc(t("backups.export_btn"))}</button>`
+            : `<p class="muted" style="font-size:12.5px">${esc(t("profiles.empty"))}</p>`}
+        </div>
+        <div class="card">
+          <div class="card-title"><span>${esc(t("backups.exports"))}</span><button class="btn btn-sm" id="refreshExports">${svg("refresh", 14)}</button></div>
+          <div id="exportsBox"><p class="muted" style="font-size:12.5px">${esc(t("common.loading"))}</p></div>
+        </div>
       </div>
-      <div class="card">
+      <div class="card builds-import">
         <div class="card-title">${esc(t("backups.import"))}</div>
-        <p class="hint" style="margin-bottom:12px">${esc(t("backups.import_hint"))}</p>
+        <p class="hint">${esc(t("backups.import_hint"))}</p>
         <input type="file" id="importFile" accept=".zip,.mrpack" class="hidden">
         <button class="btn" id="doImportBtn">${svg("upload", 16)} ${esc(t("backups.import_btn"))}</button>
         <div class="divider"></div>
-        <div class="field">
-          <label>${esc(t("backups.modrinth_import"))}</label>
-          <input class="input" id="modrinthPackUrl" placeholder="${esc(t("backups.modrinth_placeholder"))}">
-          <div class="hint">${esc(t("backups.modrinth_hint"))}</div>
-        </div>
+        <div class="card-sub">${esc(t("backups.modrinth_import"))}</div>
+        <input class="input" id="modrinthPackUrl" placeholder="${esc(t("backups.modrinth_placeholder"))}">
+        <p class="hint">${esc(t("backups.modrinth_hint"))}</p>
         <button class="btn" id="doModrinthImport">${svg("download", 16)} ${esc(t("backups.modrinth_btn"))}</button>
       </div>
-    </div>
-    <div class="section-gap"></div>
-    <div class="card">
-      <div class="card-title"><span>${esc(t("backups.exports"))}</span><button class="btn btn-sm" id="refreshExports">${svg("refresh", 14)}</button></div>
-      <div id="exportsBox"><p class="muted" style="font-size:12.5px">${esc(t("common.loading"))}</p></div>
     </div>`;
 
   el("doExportBtn")?.addEventListener("click", async () => {
