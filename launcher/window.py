@@ -12,7 +12,9 @@ from pathlib import Path
 from typing import Any
 
 STATIC_DIR = Path(__file__).with_name("static")
-WINDOW_ICON = STATIC_DIR / "icon.png"
+# pywebview на Windows грузит иконку окна через System.Drawing.Icon, поэтому
+# нужен именно .ico (PNG там падает с ArgumentException).
+WINDOW_ICON = STATIC_DIR / ("icon.ico" if sys.platform == "win32" else "icon.png")
 
 if sys.platform == "win32":
     # Статические импорты нужны PyInstaller: pywebview выбирает бэкенд динамически.
