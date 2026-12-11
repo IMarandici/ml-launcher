@@ -384,8 +384,10 @@ def dispatch(h: "BaseHTTPRequestHandler", state: ServerState, method: str,
             return {"launch": info}
         if action == "stop" and method == "POST":
             return {"stopped": app.launch.stop(profile_id)}
-        if action == "mods" and method == "GET":
+        if action == "mods" and len(parts) == 3 and method == "GET":
             return {"mods": app.mods.list_installed(profile_id)}
+        if action == "mods" and len(parts) >= 4 and parts[3] == "icons" and method == "GET":
+            return {"icons": app.mods.icons(profile_id)}
         if action == "mods" and method == "DELETE":
             relative = body.get("file") or (query.get("file") or [""])[0]
             if not relative or not isinstance(relative, str):

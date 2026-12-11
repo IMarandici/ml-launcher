@@ -7,7 +7,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
-from .util import now_iso, safe_filename, sha1_file
+from .util import now_iso, read_json, safe_filename, sha1_file, write_json
 
 MODRINTH_API = "https://api.modrinth.com/v2"
 CURSEFORGE_API = "https://api.curseforge.com/v1"
@@ -385,6 +385,86 @@ class ModService:
                 })
         return result
 
+    def icons(self, profile_id: str) -> dict[str, str]:
+        """Иконки проектов для установленных файлов (кэш + пачечные запросы).
+
+        Modrinth отдаёт до 100 проектов одним запросом, CurseForge — до 50.
+        Ответы кэшируются в cache/mod_icons.json, включая пустые значения,
+        чтобы не дёргать API повторно для модов без иконки.
+        """
+        profile = self.app.profiles.get(profile_id)
+        cache_file = self.paths.cache / "mod_icons.json"
+        cached = read_json(cache_file, {}) or {}
+        if not isinstance(cached, dict):
+            cached = {}
+
+        wanted: dict[str, tuple[str, str]] = {}
+        for item in profile.get("mods") or []:
+            if not isinstance(item, dict):
+                continue
+            project = str(item.get("project_id") or "").strip()
+            provider = str(item.get("provider") or "").strip().lower()
+            if not project or provider not in ("modrinth", "curseforge"):
+                continue
+            wanted[f"{provider}:{project}"] = (provider, project)
+
+        missing_modrinth = [
+            project for key, (provider, project) in wanted.items()
+            if provider == "modrinth" and key not in cached
+        ]
+        missing_cf = [
+            project for key, (provider, project) in wanted.items()
+            if provider == "curseforge" and key not in cached
+        ]
+        changed = False
+
+        for chunk in _chunks(missing_modrinth, 100):
+            try:
+                data = self.app.http.get_json(
+                    f"{MODRINTH_API}/projects?ids="
+                    + urllib.parse.quote(json.dumps(chunk), safe="")
+                )
+            except Exception:  # noqa: BLE001
+                continue
+            found = {
+                str(project.get("id")): str(project.get("icon_url") or "")
+                for project in data or []
+                if isinstance(project, dict) and project.get("id")
+            }
+            for project in chunk:
+                cached[f"modrinth:{project}"] = found.get(project, "")
+                changed = True
+
+        key_set = str(self.app.config.get("curseforge_api_key") or "").strip()
+        if missing_cf and key_set:
+            for chunk in _chunks(missing_cf, 50):
+                ids = [int(value) for value in chunk if str(value).isdigit()]
+                if not ids:
+                    continue
+                try:
+                    data = self.app.http.post_json(
+                        f"{CURSEFORGE_API}/mods", {"modIds": ids},
+                        headers=self._cf_headers(),
+                    )
+                except Exception:  # noqa: BLE001
+                    continue
+                found = {
+                    str(mod.get("id")): str((mod.get("logo") or {}).get("thumbnailUrl") or "")
+                    for mod in (data or {}).get("data") or []
+                    if isinstance(mod, dict) and mod.get("id") is not None
+                }
+                for project in chunk:
+                    cached[f"curseforge:{project}"] = found.get(project, "")
+                    changed = True
+
+        if changed:
+            try:
+                write_json(cache_file, cached)
+            except OSError:
+                pass
+
+        return {key: cached[key] for key in wanted if cached.get(key)}
+
     def remove(self, profile_id: str, relative_file: str) -> None:
         profile = self.app.profiles.get(profile_id)
         target = self.resolve_file(profile_id, relative_file)
@@ -405,3 +485,9 @@ class ModService:
                 kept.append(item)
         profile["mods"] = kept
         self.app.profiles.save(profile)
+
+
+def _chunks(values: list[str], size: int):
+    for index in range(0, len(values), size):
+        yield values[index:index + size]
+

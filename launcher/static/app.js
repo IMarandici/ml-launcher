@@ -31,6 +31,7 @@ const S = {
     total: 0,
     offset: 0,
     installed: [],
+    icons: {},
     loading: false,
   },
   backupProfileId: null,
@@ -1061,7 +1062,7 @@ function renderMods(host) {
       <div id="modsResults">${renderModResults()}</div>
       <div class="section-gap"></div>
       <div class="card">
-        <div class="card-title"><span>${esc(t("mods.installed"))}</span><span class="badge">${S.mods.installed.length}</span></div>
+        <div class="card-title"><span>${esc(t("mods.installed"))}</span><span class="badge" id="installedCount">${S.mods.installed.length}</span></div>
         <div id="installedBox">${renderInstalled()}</div>
       </div>` : `
       <div class="empty">
@@ -1183,18 +1184,25 @@ function renderInstalled() {
   return `
     <table class="installed-table">
       <thead><tr>
+        <th class="mod-icon-cell"></th>
         <th>${esc(t("common.name"))}</th>
         <th>${esc(t("mods.folder"))}</th>
         <th>${esc(t("common.size"))}</th>
         <th></th>
       </tr></thead>
-      <tbody>${S.mods.installed.map((item) => `
+      <tbody>${S.mods.installed.map((item) => {
+        const icon = S.mods.icons[`${item.provider}:${item.project_id}`] || "";
+        return `
         <tr>
+          <td class="mod-icon-cell"><div class="mod-icon sm">${icon
+            ? `<img src="${esc(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+            : svg("package", 18)}</div></td>
           <td><div style="font-weight:600">${esc(item.name)}</div><div class="filename muted">${esc(item.filename)}</div></td>
           <td><span class="badge">${esc(item.folder)}</span></td>
           <td class="muted">${esc(fmtSize(item.size))}</td>
           <td style="text-align:right"><button class="btn btn-sm btn-danger" data-remove-mod="${esc(item.file)}" data-name="${esc(item.name)}">${esc(t("mods.remove"))}</button></td>
-        </tr>`).join("")}</tbody>
+        </tr>`;
+      }).join("")}</tbody>
     </table>`;
 }
 
@@ -1219,30 +1227,44 @@ async function installMod(projectId, name) {
   }
 }
 
+function paintInstalled(profileId) {
+  const box = el("installedBox");
+  if (!box) return;
+  box.innerHTML = renderInstalled();
+  const count = el("installedCount");
+  if (count) count.textContent = String(S.mods.installed.length);
+  qsa("[data-remove-mod]", box).forEach((btn) => {
+    btn.addEventListener("click", () => {
+      confirmDialog(t("mods.remove_confirm", { name: btn.dataset.name }), async () => {
+        try {
+          await api(`/api/profiles/${profileId}/mods`, {
+            method: "DELETE",
+            body: { file: btn.dataset.removeMod },
+          });
+          toast("success", t("mods.removed"));
+          loadInstalled(profileId);
+        } catch (err) { toast("error", t("common.error"), err.message); }
+      });
+    });
+  });
+}
+
 async function loadInstalled(profileId) {
   if (!profileId) return;
   try {
     const data = await api(`/api/profiles/${profileId}/mods`);
     if (S.mods.profileId !== profileId) return;
     S.mods.installed = data.mods || [];
-    const box = el("installedBox");
-    if (box) {
-      box.innerHTML = renderInstalled();
-      qsa("[data-remove-mod]", box).forEach((btn) => {
-        btn.addEventListener("click", () => {
-          confirmDialog(t("mods.remove_confirm", { name: btn.dataset.name }), async () => {
-            try {
-              await api(`/api/profiles/${profileId}/mods`, {
-                method: "DELETE",
-                body: { file: btn.dataset.removeMod },
-              });
-              toast("success", t("mods.removed"));
-              loadInstalled(profileId);
-            } catch (err) { toast("error", t("common.error"), err.message); }
-          });
-        });
-      });
-    }
+    S.mods.icons = {};
+    paintInstalled(profileId);
+
+    // Иконки подгружаются отдельно (сервер кэширует их пачками), чтобы
+    // список не ждал сетевых запросов.
+    api(`/api/profiles/${profileId}/mods/icons`).then((result) => {
+      if (S.mods.profileId !== profileId) return;
+      S.mods.icons = (result && result.icons) || {};
+      paintInstalled(profileId);
+    }).catch(() => { /* без иконок */ });
   } catch (err) { /* ignore */ }
 }
 

@@ -150,6 +150,35 @@ class ModrinthTest(unittest.TestCase):
         remaining = self.app.mods.list_installed(self.profile["id"])
         self.assertEqual([item["filename"] for item in remaining], ["dep.jar"])
 
+    def test_icons_are_fetched_in_bulk_and_cached(self):
+        calls = []
+
+        class IconsHttp:
+            @staticmethod
+            def get_json(url, headers=None, timeout=None):
+                calls.append(url)
+                return [
+                    {"id": "sodium", "icon_url": "https://cdn/sodium.png"},
+                    {"id": "dep", "icon_url": ""},
+                ]
+
+        self.app.http = IconsHttp()
+        profile = self.app.profiles.get(self.profile["id"])
+        profile["mods"] = [
+            {"file": "mods/sodium.jar", "provider": "modrinth", "project_id": "sodium"},
+            {"file": "mods/dep.jar", "provider": "modrinth", "project_id": "dep"},
+        ]
+        self.app.profiles.save(profile)
+
+        icons = self.app.mods.icons(self.profile["id"])
+        self.assertEqual(icons, {"modrinth:sodium": "https://cdn/sodium.png"})
+        self.assertEqual(len(calls), 1)
+        self.assertIn("projects?ids=", calls[0])
+
+        # Повторный вызов берёт значения из кэша и не ходит в сеть.
+        self.assertEqual(self.app.mods.icons(self.profile["id"]), icons)
+        self.assertEqual(len(calls), 1)
+
     def test_remove_outside_profile_rejected(self):
         with self.assertRaises(Exception):
             self.app.mods.remove(self.profile["id"], "../../launcher_config.json")
