@@ -120,6 +120,7 @@ class ServerTest(unittest.TestCase):
         self.assertIn("toast-close", text)
         self.assertIn("data-theme", text)
         self.assertIn("applyTheme", text)
+        self.assertIn("enhanceSegmented", text)
 
     def test_bootstrap(self):
         status, data = self.json("GET", "/api/bootstrap")

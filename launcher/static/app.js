@@ -207,6 +207,7 @@ function openModal({ title, body = "", footer = "", wide = false, narrow = false
   };
   document.addEventListener("keydown", onKey);
   if (onMount) onMount(root, close);
+  enhanceSegmented(root);
   return root;
 }
 
@@ -628,12 +629,53 @@ function navigate(view) {
 function renderView() {
   disposeSkinPreview();
   const host = el("view");
-  if (S.view === "profiles") return renderProfiles(host);
-  if (S.view === "mods") return renderMods(host);
-  if (S.view === "accounts") return renderAccounts(host);
-  if (S.view === "settings") return renderSettings(host);
-  if (S.view === "backups") return renderBackups(host);
+  if (S.view === "profiles") renderProfiles(host);
+  else if (S.view === "mods") renderMods(host);
+  else if (S.view === "accounts") renderAccounts(host);
+  else if (S.view === "settings") renderSettings(host);
+  else if (S.view === "backups") renderBackups(host);
+  enhanceSegmented(host);
 }
+
+/* Плавное переключение сегментов: под кнопками ездит «стеклянный» бегунок. */
+function placeSegThumb(group) {
+  const thumb = group.querySelector(":scope > .seg-thumb");
+  if (!thumb) return;
+  const active = group.querySelector("button.active");
+  if (!active) {
+    thumb.style.opacity = "0";
+    return;
+  }
+  thumb.style.opacity = "1";
+  thumb.style.width = `${active.offsetWidth}px`;
+  thumb.style.height = `${active.offsetHeight}px`;
+  thumb.style.transform = `translate(${active.offsetLeft}px, ${active.offsetTop}px)`;
+}
+
+function enhanceSegmented(root = document) {
+  qsa(".segmented, .lang-switch", root).forEach((group) => {
+    if (!group.querySelector("button")) return;
+    group.classList.add("has-thumb");
+    if (!group.querySelector(":scope > .seg-thumb")) {
+      const thumb = document.createElement("span");
+      thumb.className = "seg-thumb";
+      thumb.setAttribute("aria-hidden", "true");
+      group.appendChild(thumb);
+    }
+    if (!group.dataset.segBound) {
+      group.dataset.segBound = "1";
+      group.addEventListener("click", (event) => {
+        if (!event.target.closest("button")) return;
+        requestAnimationFrame(() => placeSegThumb(group));
+      });
+    }
+    placeSegThumb(group);
+  });
+}
+
+window.addEventListener("resize", () => {
+  qsa(".segmented, .lang-switch").forEach(placeSegThumb);
+});
 
 /* ================================================================== profiles */
 function renderProfiles(host) {
@@ -1058,7 +1100,7 @@ function renderMods(host) {
         </div>
         <button class="btn btn-icon" id="modsReload" title="${esc(t("common.refresh"))}">${svg("refresh", 16)}</button>
       </div>
-      ${S.mods.provider === "curseforge" && !S.boot.config.curseforge_api_key_set ? `<div class="hint" style="margin-bottom:12px">${esc(t("mods.cf_key_hint"))} <button class="link-btn" id="goSettings">${esc(t("nav.settings"))}</button></div>` : ""}
+      <div id="cfKeyHint" class="hint" style="margin-bottom:12px" ${S.mods.provider === "curseforge" && !S.boot.config.curseforge_api_key_set ? "" : "hidden"}>${esc(t("mods.cf_key_hint"))} <button class="link-btn" id="goSettings">${esc(t("nav.settings"))}</button></div>
       <div id="modsResults">${renderModResults()}</div>
       <div class="section-gap"></div>
       <div class="card">
@@ -1076,17 +1118,33 @@ function renderMods(host) {
 
   el("providerSeg") && qsa("button", el("providerSeg")).forEach((btn) => {
     btn.addEventListener("click", () => {
+      if (S.mods.provider === btn.dataset.provider) return;
       S.mods.provider = btn.dataset.provider;
       qsa("button", el("providerSeg")).forEach((b) => b.classList.toggle("active", b === btn));
-      renderView();
+      const hint = el("cfKeyHint");
+      if (hint) hint.hidden = !(S.mods.provider === "curseforge" && !S.boot.config.curseforge_api_key_set);
+      S.mods.hits = [];
+      S.mods.total = 0;
+      const box = el("modsResults");
+      if (box) {
+        box.innerHTML = renderModResults();
+        bindModActions(box);
+      }
       if (S.mods.query) doSearch(true);
     });
   });
   el("kindSeg") && qsa("button", el("kindSeg")).forEach((btn) => {
     btn.addEventListener("click", () => {
+      if (S.mods.kind === btn.dataset.kind) return;
       S.mods.kind = btn.dataset.kind;
       qsa("button", el("kindSeg")).forEach((b) => b.classList.toggle("active", b === btn));
-      renderView();
+      S.mods.hits = [];
+      S.mods.total = 0;
+      const box = el("modsResults");
+      if (box) {
+        box.innerHTML = renderModResults();
+        bindModActions(box);
+      }
       if (S.mods.query) doSearch(true);
     });
   });
@@ -2222,18 +2280,28 @@ function renderLangSwitch() {
   const host = el("langSwitch");
   if (!host) return;
   const languages = (S.boot && S.boot.languages) || [];
-  host.innerHTML = languages.map((lang) => `
-    <button data-lang="${esc(lang.code)}" class="${lang.code === S.lang ? "active" : ""}" title="${esc(lang.native)}">${esc(lang.code)}</button>`).join("");
-  qsa("[data-lang]", host).forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const code = btn.dataset.lang;
-      if (code === S.lang) return;
-      try {
-        const data = await api("/api/settings/language", { method: "POST", body: { language: code } });
-        applyLanguage(data.language, data.translations, data.languages);
-      } catch (err) { toast("error", t("common.error"), err.message); }
+  const signature = languages.map((lang) => lang.code).join("|");
+  if (host.dataset.signature !== signature) {
+    // Пересоздаём кнопки только при смене набора языков: иначе бегунок
+    // темы не сможет плавно переехать на выбранный язык.
+    host.dataset.signature = signature;
+    host.innerHTML = languages.map((lang) => `
+      <button data-lang="${esc(lang.code)}" title="${esc(lang.native)}">${esc(lang.code)}</button>`).join("");
+    qsa("[data-lang]", host).forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const code = btn.dataset.lang;
+        if (code === S.lang) return;
+        try {
+          const data = await api("/api/settings/language", { method: "POST", body: { language: code } });
+          applyLanguage(data.language, data.translations, data.languages);
+        } catch (err) { toast("error", t("common.error"), err.message); }
+      });
     });
+  }
+  qsa("[data-lang]", host).forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.lang === S.lang);
   });
+  enhanceSegmented(document);
 }
 
 /* ================================================================== boot */
