@@ -954,3 +954,14 @@ html[data-theme="glass"] .dropdown {
 html[data-theme="glass"] .dropdown button { color: var(--text); }
 html[data-theme="glass"] .dropdown button:hover { background: rgba(255, 255, 255, 0.09); }
 html[data-theme="glass"] .dropdown button.danger { color: var(--danger); }
+
+/* Сцена предпросмотра скина в Liquid Glass: вложенная стеклянная панель,
+   а не отдельный плотный градиент. */
+html[data-theme="glass"] .skin-stage {
+  background:
+    radial-gradient(120% 100% at 50% 0%, rgba(94, 234, 190, 0.10), rgba(12, 18, 26, 0.30) 60%, rgba(8, 12, 18, 0.50));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 -40px 70px rgba(0, 0, 0, 0.28);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+}
