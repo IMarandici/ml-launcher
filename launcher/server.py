@@ -773,6 +773,9 @@ def _update_settings(app: App, body: dict) -> dict:
         if value:
             app.paths.ensure(value)
         app.config.set("java_path", value)
+    if "ui" in body and isinstance(body["ui"], dict):
+        if "glass" in body["ui"]:
+            app.config.patch_section("ui", {"glass": bool(body["ui"]["glass"])})
     if "downloads" in body and isinstance(body["downloads"], dict):
         downloads = body["downloads"]
         patch = {}

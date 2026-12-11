@@ -1616,6 +1616,7 @@ function renderSettings(host) {
   const downloads = config.downloads || {};
   const network = config.network || {};
   const updates = config.updates || {};
+  const ui = config.ui || {};
   const updateInfo = (S.boot && S.boot.update) || {};
   const mirrors = (S.boot && S.boot.mirrors) || [];
   const configuredMirror = normalizeMirror(
@@ -1654,6 +1655,15 @@ function renderSettings(host) {
             <button type="button" class="btn btn-sm" id="openRootBtn">${svg("folder", 14)} ${esc(t("common.open_folder"))}</button>
             <button type="button" class="btn btn-sm" id="reloadLocales">${svg("refresh", 14)} ${esc(t("settings.reload_locales"))}</button>
           </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">${esc(t("settings.appearance"))}</div>
+          <div class="segmented" id="themeSwitch">
+            <button type="button" data-theme-choice="classic" class="${ui.glass ? "" : "active"}">${esc(t("settings.theme_classic"))}</button>
+            <button type="button" data-theme-choice="glass" class="${ui.glass ? "active" : ""}">${esc(t("settings.theme_glass"))}</button>
+          </div>
+          <p class="hint" style="margin-top:8px">${esc(t("settings.theme_hint"))}</p>
         </div>
 
         <div class="card">
@@ -1816,6 +1826,22 @@ function renderSettings(host) {
     if (mirrorPreset) mirrorPreset.value = match ? match.url : "custom";
   });
   el("saveSettings")?.addEventListener("click", saveSettings);
+  qsa("[data-theme-choice]", host).forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const glass = btn.dataset.themeChoice === "glass";
+      S.boot.config = {
+        ...(S.boot.config || {}),
+        ui: { ...((S.boot.config && S.boot.config.ui) || {}), glass },
+      };
+      applyTheme();
+      qsa("[data-theme-choice]", host).forEach((item) => item.classList.toggle("active", item === btn));
+      try {
+        await api("/api/settings", { method: "POST", body: { ui: { glass } } });
+      } catch (err) {
+        toast("error", t("common.error"), err.message);
+      }
+    });
+  });
   el("checkUpdateBtn")?.addEventListener("click", () => checkForUpdates(true));
   el("downloadUpdateBtn")?.addEventListener("click", downloadUpdate);
   el("applyUpdateBtn")?.addEventListener("click", applyUpdate);
@@ -2162,12 +2188,18 @@ async function loadExports() {
 }
 
 /* ================================================================== language */
+function applyTheme() {
+  const glass = !!(S.boot && S.boot.config && S.boot.config.ui && S.boot.config.ui.glass);
+  document.documentElement.dataset.theme = glass ? "glass" : "classic";
+}
+
 function applyLanguage(lang, translations, languages) {
   S.lang = lang;
   S.dict = translations || {};
   if (languages) S.boot.languages = languages;
   document.documentElement.lang = lang;
   document.title = t("app.name");
+  applyTheme();
   applyStaticTranslations();
   renderBrandAccount();
   renderLangSwitch();
@@ -2219,6 +2251,7 @@ async function init() {
     S.boot = boot;
     S.lang = boot.language;
     S.dict = boot.translations || {};
+    applyTheme();
     S.profiles = boot.profiles || [];
     S.accounts = boot.accounts || [];
     S.running = boot.running || {};

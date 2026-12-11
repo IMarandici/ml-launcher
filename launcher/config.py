@@ -32,6 +32,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "selected_account": None,
     "last_profile": None,
     "check_updates": True,
+    "ui": {
+        # Тема интерфейса: classic (по умолчанию) или glass (Liquid Glass).
+        "glass": False,
+    },
     "updates": {
         # Репозиторий GitHub с релизами (приватный или публичный).
         "repo": "IMarandici/ml-launcher",

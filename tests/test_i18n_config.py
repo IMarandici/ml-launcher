@@ -91,6 +91,12 @@ class ConfigTest(unittest.TestCase):
         again = Config(self.root / "launcher_config.json")
         self.assertEqual(again.get("language"), "en")
 
+    def test_glass_theme_is_off_by_default_and_persists(self):
+        config = Config(self.root / "launcher_config.json")
+        self.assertFalse(config.get("ui", {}).get("glass"))
+        config.patch_section("ui", {"glass": True})
+        self.assertTrue(Config(self.root / "launcher_config.json").get("ui", {}).get("glass"))
+
     def test_legacy_auto_source_is_migrated_once(self):
         path = self.root / "launcher_config.json"
         path.write_text(json.dumps({"network": {"download_source": "auto"}}), "utf-8")

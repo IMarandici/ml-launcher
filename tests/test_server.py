@@ -118,6 +118,8 @@ class ServerTest(unittest.TestCase):
         self.assertIn("data-dock-toggle", text)
         self.assertIn("data-task-dismiss", text)
         self.assertIn("toast-close", text)
+        self.assertIn("data-theme", text)
+        self.assertIn("applyTheme", text)
 
     def test_bootstrap(self):
         status, data = self.json("GET", "/api/bootstrap")
@@ -186,6 +188,19 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.app.http._candidates(url), [(url, False, True)])
         # Смена источника сбрасывает выбранный ранее «предпочтительный» источник.
         self.assertIsNone(self.app.http._prefer_mirror)
+
+    def test_glass_theme_setting(self):
+        status, data = self.json("POST", "/api/settings", {"ui": {"glass": True}})
+        self.assertEqual(status, 200)
+        self.assertTrue(data["config"]["ui"]["glass"])
+        _, boot = self.json("GET", "/api/bootstrap")
+        self.assertTrue(boot["config"]["ui"]["glass"])
+        cfg = json.loads((self.root / "launcher_config.json").read_text("utf-8"))
+        self.assertTrue(cfg["ui"]["glass"])
+
+        status, data = self.json("POST", "/api/settings", {"ui": {"glass": False}})
+        self.assertEqual(status, 200)
+        self.assertFalse(data["config"]["ui"]["glass"])
 
     def test_language_switch_is_persisted(self):
         status, data = self.json("POST", "/api/settings/language", {"language": "en"})
