@@ -71,6 +71,30 @@ function svg(name, size = 18) {
 }
 
 /* ================================================================== utils */
+async function copyText(text) {
+  const value = String(text || "");
+  if (!value) return false;
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch (err) {
+    try {
+      const area = document.createElement("textarea");
+      area.value = value;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      return ok;
+    } catch (err2) {
+      return false;
+    }
+  }
+}
+
 function t(key, params) {
   let text = (S.dict && S.dict[key]) || key;
   if (params) {
@@ -1627,10 +1651,28 @@ async function startMicrosoftLogin() {
       body: `
         <div class="device-box">
           <p class="hint">${esc(t("accounts.device_hint"))}</p>
-          <div class="device-code">${esc(data.user_code)}</div>
-          <a class="btn btn-sm" href="${esc(data.verification_uri)}" target="_blank" rel="noreferrer">${svg("external", 14)} ${esc(t("accounts.device_open"))}</a>
+          <div class="device-code" id="deviceCode" role="button" tabindex="0"
+            title="${esc(t("accounts.device_copy"))}">${esc(data.user_code)}</div>
+          <div class="device-actions">
+            <button type="button" class="btn btn-sm btn-primary" id="copyDeviceCode">${svg("copy", 14)} ${esc(t("accounts.device_copy"))}</button>
+            <a class="btn btn-sm" href="${esc(data.verification_uri)}" target="_blank" rel="noreferrer">${svg("external", 14)} ${esc(t("accounts.device_open"))}</a>
+          </div>
           <div id="msStatus" class="muted" style="font-size:12px"><span class="spin"></span> ${esc(t("accounts.waiting"))}</div>
         </div>`,
+    });
+    const copyCode = async () => {
+      const ok = await copyText(data.user_code);
+      if (ok) toast("success", t("accounts.code_copied"), data.user_code);
+      else toast("error", t("common.error"), t("accounts.copy_failed"));
+    };
+    el("copyDeviceCode")?.addEventListener("click", copyCode);
+    const codeNode = el("deviceCode");
+    codeNode?.addEventListener("click", copyCode);
+    codeNode?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        copyCode();
+      }
     });
     const task = { ...data.task, user_code: data.user_code };
     trackTask(task);
