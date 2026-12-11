@@ -941,3 +941,16 @@ html[data-theme="glass"] .seg-thumb {
 }
 html[data-theme="glass"] .segmented.has-thumb button.active,
 html[data-theme="glass"] .lang-switch.has-thumb button.active { background: transparent; }
+
+/* Выпадающие меню в Liquid Glass: почти непрозрачный «морозный» фон,
+   иначе сквозь них просвечивают кнопки карточки. */
+html[data-theme="glass"] .dropdown {
+  background: linear-gradient(160deg, rgba(20, 29, 40, 0.96), rgba(10, 15, 22, 0.97));
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 26px 60px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+html[data-theme="glass"] .dropdown button { color: var(--text); }
+html[data-theme="glass"] .dropdown button:hover { background: rgba(255, 255, 255, 0.09); }
+html[data-theme="glass"] .dropdown button.danger { color: var(--danger); }
