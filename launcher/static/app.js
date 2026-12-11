@@ -891,7 +891,6 @@ async function openProfileModal(profile = null) {
     mc: profile ? profile.mc_version : "",
   };
   const memory = (profile && profile.memory) || { inherit: true, xms: "", xmx: "", jvm_args: "" };
-  const windowCfg = (profile && profile.window) || { inherit: true, width: 0, height: 0 };
 
   openModal({
     title: editing ? t("profiles.edit_title") : t("profiles.new_title"),
@@ -933,13 +932,6 @@ async function openProfileModal(profile = null) {
           <textarea class="textarea" name="jvm_args" placeholder="-XX:+UseG1GC">${esc(memory.jvm_args || "")}</textarea>
           <div class="hint">${esc(t("profiles.field_memory_hint"))}</div>
         </div>
-        <div class="field">
-          <label class="check"><input type="checkbox" name="win_inherit" id="winInherit" ${windowCfg.inherit ? "checked" : ""}> ${esc(t("profiles.field_inherit"))} — ${esc(t("profiles.field_resolution"))}</label>
-        </div>
-        <div class="row" id="winRow" ${windowCfg.inherit ? 'style="opacity:.5"' : ""}>
-          <div class="field"><label>${esc(t("profiles.field_width"))}</label><input class="input" name="width" type="number" min="0" max="10000" value="${esc(windowCfg.width || "")}"></div>
-          <div class="field"><label>${esc(t("profiles.field_height"))}</label><input class="input" name="height" type="number" min="0" max="10000" value="${esc(windowCfg.height || "")}"></div>
-        </div>
       </form>`,
     footer: `
       <button class="btn" data-modal-close>${esc(t("common.cancel"))}</button>
@@ -956,15 +948,8 @@ async function openProfileModal(profile = null) {
         qs("#memRow", root).style.opacity = inherit ? "0.5" : "1";
         qsa("input", qs("#memRow", root)).forEach((i) => (i.disabled = inherit));
       };
-      const syncWindow = () => {
-        const inherit = qs("#winInherit", root).checked;
-        qs("#winRow", root).style.opacity = inherit ? "0.5" : "1";
-        qsa("input", qs("#winRow", root)).forEach((i) => (i.disabled = inherit));
-      };
       qs("#memInherit", root).addEventListener("change", syncMemory);
-      qs("#winInherit", root).addEventListener("change", syncWindow);
       syncMemory();
-      syncWindow();
 
       loadVersions().then((versions) => {
         mcSelect.innerHTML = versions.map((v) => `<option value="${esc(v.id)}">${esc(v.id)}</option>`).join("");
@@ -1045,11 +1030,6 @@ async function openProfileModal(profile = null) {
             xms: String(data.get("xms") || ""),
             xmx: String(data.get("xmx") || ""),
             jvm_args: String(data.get("jvm_args") || ""),
-          },
-          window: {
-            inherit: !!data.get("win_inherit"),
-            width: Number(data.get("width") || 0),
-            height: Number(data.get("height") || 0),
           },
         };
         if (!payload.name) { toast("error", t("common.error"), t("profiles.field_name")); return; }
