@@ -993,3 +993,15 @@ html[data-theme="glass"] .modal-foot {
   background: linear-gradient(180deg, rgba(14, 20, 28, 0.92), rgba(11, 16, 23, 0.94));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
+
+/* Компактное окно профиля: помещается без прокрутки. */
+.modal { max-height: min(94vh, 980px); }
+.modal-head { padding: 12px 20px; }
+.modal-head h2 { font-size: 17px; }
+.modal-body { padding: 14px 20px; }
+.modal-foot { padding: 10px 20px; }
+#profileForm .field { margin-bottom: 8px; }
+#profileForm .field > label { font-size: 11.5px; }
+#profileForm .textarea { min-height: 50px; }
+#profileForm .divider { margin: 9px 0; }
+#profileForm .hint { font-size: 11px; }
