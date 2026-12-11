@@ -1657,7 +1657,7 @@ async function startMicrosoftLogin() {
             <button type="button" class="btn btn-sm btn-primary" id="copyDeviceCode">${svg("copy", 14)} ${esc(t("accounts.device_copy"))}</button>
             <a class="btn btn-sm" href="${esc(data.verification_uri)}" target="_blank" rel="noreferrer">${svg("external", 14)} ${esc(t("accounts.device_open"))}</a>
           </div>
-          <div id="msStatus" class="muted" style="font-size:12px"><span class="spin"></span> ${esc(t("accounts.waiting"))}</div>
+          <div id="msStatus" class="muted ms-status"><span class="spin"></span><span id="msStatusText">${esc(t("accounts.waiting"))}</span></div>
         </div>`,
     });
     const copyCode = async () => {
@@ -1689,8 +1689,15 @@ async function startMicrosoftLogin() {
         closeModal();
         toast("error", t("accounts.auth_failed"), current.error || "");
       } else {
-        const node = el("msStatus");
-        if (node) node.innerHTML = `<span class="spin"></span> ${esc(t(current.stage ? `stage.${current.stage}` : "accounts.waiting"))}`;
+        // Обновляем только текст: пересоздание спиннера перезапускало
+        // CSS-анимацию, и ожидание «дёргалось».
+        const label = el("msStatusText");
+        if (label) {
+          const key = current.stage && current.stage !== "auth.waiting"
+            ? `stage.${current.stage}`
+            : "accounts.waiting";
+          label.textContent = t(key);
+        }
       }
     }, 900);
   } catch (err) {

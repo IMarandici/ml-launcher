@@ -434,6 +434,8 @@ img { max-width: 100%; }
 .device-code:hover { border-color: rgba(52, 211, 153, 0.6); background: rgba(52, 211, 153, 0.13); }
 .device-code:focus-visible { outline: 2px solid rgba(52, 211, 153, 0.5); outline-offset: 2px; }
 .device-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.ms-status { display: flex; align-items: center; gap: 8px; font-size: 12px; margin-top: 10px; }
+.ms-status .spin { flex: 0 0 14px; }
 
 /* ------------------------------------------------------------------ settings */
 .settings-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
