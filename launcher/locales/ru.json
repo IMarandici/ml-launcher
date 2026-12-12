@@ -129,6 +129,7 @@
   "mods.kind.resourcepack": "Ресурспаки",
   "mods.kind.shader": "Шейдеры",
   "mods.install": "Установить",
+  "mods.installed_done": "Установлено",
   "mods.installed": "Установлено в профиле",
   "mods.installed_empty": "В этом профиле пока ничего нет",
   "mods.remove": "Удалить",

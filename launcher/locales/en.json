@@ -129,6 +129,7 @@
   "mods.kind.resourcepack": "Resource packs",
   "mods.kind.shader": "Shaders",
   "mods.install": "Install",
+  "mods.installed_done": "Installed",
   "mods.installed": "Installed in profile",
   "mods.installed_empty": "Nothing installed in this profile yet",
   "mods.remove": "Remove",

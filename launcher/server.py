@@ -726,6 +726,8 @@ def _submit_curseforge_import(app: App, project_id: str, file_id: str | None = N
             result = app.archive.import_curseforge(target, task=TaskSlice(task, 10, 55))
             finished = _finish_archive_import(app, task, target, result)
             _apply_pack_icon(app, finished.get("profile_id"), icon)
+            if icon:
+                finished["icon"] = icon
             return finished
         except TaskCancelled:
             target.unlink(missing_ok=True)

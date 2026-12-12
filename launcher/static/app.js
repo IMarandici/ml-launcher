@@ -246,13 +246,20 @@ function qsa(sel, root = document) {
 }
 
 /* ================================================================== toasts */
-function toast(kind, title, message = "", actionHtml = "") {
+function toast(kind, title, message = "", actionHtml = "", iconUrl = "") {
   const host = el("toasts");
   const node = document.createElement("div");
   node.className = `toast ${kind}`;
   const icon = kind === "error" ? "alert" : kind === "success" ? "check" : "spark";
+  const custom = String(iconUrl || "").trim();
+  let iconHtml = `<div class="t-icon">${svg(icon, 17)}</div>`;
+  if (/^https?:\/\//i.test(custom)) {
+    iconHtml = `<div class="t-icon has-image"><img src="${esc(custom)}" alt="" loading="lazy" referrerpolicy="no-referrer"></div>`;
+  } else if (custom) {
+    iconHtml = `<div class="t-icon emoji">${esc(custom)}</div>`;
+  }
   node.innerHTML = `
-    <div class="t-icon">${svg(icon, 17)}</div>
+    ${iconHtml}
     <div class="t-body"><strong>${esc(title)}</strong>${message ? `<span>${esc(message)}</span>` : ""}${actionHtml}</div>
     <button class="toast-close" type="button" aria-label="${esc(t("common.close"))}" title="${esc(t("common.close"))}">×</button>`;
   host.appendChild(node);
@@ -438,9 +445,15 @@ async function pollTasks() {
       const data = await api(`/api/tasks/${task.id}`);
       const fresh = data.task;
       const old = S.tasks.get(task.id);
-      S.tasks.set(task.id, { ...fresh, handled: old ? old.handled : false });
+      const merged = {
+        ...fresh,
+        handled: old ? old.handled : false,
+        clientName: old ? old.clientName : "",
+        clientIcon: old ? old.clientIcon : "",
+      };
+      S.tasks.set(task.id, merged);
       if (fresh.status !== "running" && fresh.status !== "queued") {
-        handleTaskFinished(fresh);
+        handleTaskFinished(merged);
       }
     } catch (err) {
       /* задача могла исчезнуть — не критично */
@@ -503,9 +516,15 @@ function openTaskLog(taskId) {
       const data = await api(`/api/tasks/${taskId}`);
       const fresh = data.task;
       const old = S.tasks.get(taskId);
-      S.tasks.set(taskId, { ...fresh, handled: old ? old.handled : false });
+      const merged = {
+        ...fresh,
+        handled: old ? old.handled : false,
+        clientName: old ? old.clientName : "",
+        clientIcon: old ? old.clientIcon : "",
+      };
+      S.tasks.set(taskId, merged);
       if (fresh.status !== "running" && fresh.status !== "queued") {
-        handleTaskFinished(fresh);
+        handleTaskFinished(merged);
       }
       const logs = (fresh.logs || []).slice();
       if (fresh.status === "error" && fresh.error && !logs.some((line) => line.includes(fresh.error))) {
@@ -545,8 +564,12 @@ function handleTaskFinished(task) {
       toast("success", t("accounts.auth_success"), (task.result && task.result.username) || "");
     } else if (task.kind === "import") {
       const result = task.result || {};
-      const pack = (result.pack && result.pack.title) || result.profile_name || "";
-      toast("success", t("backups.imported"), pack);
+      const pack = (result.pack && result.pack.title) || result.profile_name || task.clientName || "";
+      const icon = (result.pack && result.pack.icon) || result.icon || task.clientIcon || "";
+      toast("success", t("backups.imported"), pack, "", icon);
+    } else if (String(task.kind || "").startsWith("mods-")) {
+      toast("success", t("mods.installed_done"), task.clientName || "", "",
+        task.clientIcon || "");
     } else if (task.kind === "update") {
       toast("success", t("settings.updates_downloaded"),
         (task.result && task.result.version) || "");
@@ -678,10 +701,12 @@ async function pollRunning() {
     const stopped = Object.keys(S.running).filter((id) => !(id in running));
     S.running = running;
     if (stopped.length) {
-      const names = stopped
-        .map((id) => (S.profiles.find((item) => item.id === id) || {}).name)
-        .filter(Boolean);
-      toast("info", t("profiles.game_stopped"), names.join(", "));
+      const stoppedProfiles = stopped
+        .map((id) => S.profiles.find((item) => item.id === id) || {})
+        .filter((profile) => profile.name);
+      const names = stoppedProfiles.map((profile) => profile.name);
+      toast("info", t("profiles.game_stopped"), names.join(", "), "",
+        (stoppedProfiles[0] || {}).icon || "");
       await refreshProfiles();
       return;
     }
@@ -901,7 +926,7 @@ async function handleProfileAction(action, id) {
   if (action === "clone") {
     try {
       await api(`/api/profiles/${id}/clone`, { method: "POST", body: {} });
-      toast("success", t("profiles.cloned"), profile.name);
+      toast("success", t("profiles.cloned"), profile.name, "", profile.icon || "");
       refreshProfiles();
     } catch (err) { toast("error", t("common.error"), err.message); }
     return;
@@ -918,7 +943,7 @@ async function handleProfileAction(action, id) {
     confirmDialog(t("profiles.delete_confirm", { name: profile.name }), async () => {
       try {
         await api(`/api/profiles/${id}`, { method: "DELETE" });
-        toast("success", t("profiles.deleted"), profile.name);
+        toast("success", t("profiles.deleted"), profile.name, "", profile.icon || "");
         refreshProfiles();
       } catch (err) { toast("error", t("common.error"), err.message); }
     });
@@ -928,8 +953,10 @@ async function handleProfileAction(action, id) {
 async function launchProfile(id) {
   try {
     await api(`/api/profiles/${id}/launch`, { method: "POST" });
+    const profile = (S.profiles || []).find((item) => item.id === id) || {};
     S.running[id] = true;
-    toast("success", t("profiles.launch_started"));
+    toast("success", t("profiles.launch_started"), profile.name || "", "",
+      profile.icon || "");
     showLogs(id);
     setTimeout(refreshProfiles, 1500);
   } catch (err) {
@@ -947,9 +974,11 @@ async function stopProfile(id) {
 
 async function installProfile(id) {
   try {
+    const profile = (S.profiles || []).find((item) => item.id === id) || {};
     const data = await api(`/api/profiles/${id}/install`, { method: "POST" });
     trackTask(data.task);
-    toast("success", t("profiles.install_started"));
+    toast("success", t("profiles.install_started"), profile.name || "", "",
+      profile.icon || "");
     openTaskLog(data.task.id);
   } catch (err) { toast("error", t("common.error"), err.message); }
 }
@@ -1197,14 +1226,14 @@ async function openProfileModal(profile = null) {
         try {
           if (editing) {
             await api(`/api/profiles/${profile.id}`, { method: "PUT", body: payload });
-            toast("success", t("profiles.saved"), payload.name);
+            toast("success", t("profiles.saved"), payload.name, "", payload.icon);
           } else {
             const result = await api("/api/profiles", { method: "POST", body: payload });
             if (result.task) {
               trackTask(result.task);
               newTaskId = result.task.id;
             }
-            toast("success", t("profiles.created"), payload.name);
+            toast("success", t("profiles.created"), payload.name, "", payload.icon);
           }
           close();
           if (newTaskId) openTaskLog(newTaskId);
@@ -1365,7 +1394,7 @@ function renderModResults() {
           </div>
           <div class="mod-foot">
             <span class="tiny muted">${esc((item.categories || []).slice(0, 3).join(", "))}</span>
-            <button class="btn btn-sm btn-primary" data-install-mod="${esc(item.id)}" data-name="${esc(item.name)}">${svg("download", 14)} ${esc(t("mods.install"))}</button>
+            <button class="btn btn-sm btn-primary" data-install-mod="${esc(item.id)}" data-name="${esc(item.name)}" data-icon="${esc(item.icon || "")}">${svg("download", 14)} ${esc(t("mods.install"))}</button>
           </div>
         </div>
       </div>`).join("")}</div>
@@ -1470,7 +1499,9 @@ async function doSearch(reset = true) {
 
 function bindModActions(root) {
   qsa("[data-install-mod]", root).forEach((btn) => {
-    btn.addEventListener("click", () => installMod(btn.dataset.installMod, btn.dataset.name));
+    btn.addEventListener("click", () => installMod(
+      btn.dataset.installMod, btn.dataset.name, S.mods.provider, S.mods.kind, btn.dataset.icon || ""
+    ));
   });
   qsa("[data-open-mod]", root).forEach((card) => {
     card.addEventListener("click", (event) => {
@@ -1526,11 +1557,18 @@ function bindRemoveMods(root, profileId) {
       event.stopPropagation();
       confirmDialog(t("mods.remove_confirm", { name: btn.dataset.name }), async () => {
         try {
+          const entry = (S.mods.installed || []).find(
+            (item) => item.file === btn.dataset.removeMod
+          ) || {};
+          const key = entry.provider && entry.project_id
+            ? `${entry.provider}:${entry.project_id}`
+            : "";
           await api(`/api/profiles/${profileId}/mods`, {
             method: "DELETE",
             body: { file: btn.dataset.removeMod },
           });
-          toast("success", t("mods.removed"));
+          toast("success", t("mods.removed"), btn.dataset.name || "", "",
+            (key && S.mods.icons[key]) || "");
           loadInstalled(profileId);
         } catch (err) { toast("error", t("common.error"), err.message); }
       });
@@ -1538,7 +1576,7 @@ function bindRemoveMods(root, profileId) {
   });
 }
 
-async function installMod(projectId, name, provider = S.mods.provider, kind = S.mods.kind) {
+async function installMod(projectId, name, provider = S.mods.provider, kind = S.mods.kind, icon = "") {
   const profile = currentModsProfile();
   if (!profile) {
     toast("error", t("error.no_profile"), t("mods.select_profile"));
@@ -1549,8 +1587,8 @@ async function installMod(projectId, name, provider = S.mods.provider, kind = S.
       method: "POST",
       body: { provider, project_id: projectId, kind },
     });
-    trackTask(data.task);
-    toast("success", t("mods.install_started"), name);
+    trackTask({ ...data.task, clientName: name, clientIcon: icon });
+    toast("success", t("mods.install_started"), name, "", icon);
     return true;
   } catch (err) {
     toast("error", t("common.error"), err.message);
@@ -2515,6 +2553,8 @@ function renderPackResults() {
           <span class="tiny muted">${esc(item.author || "")}</span>
           <button class="btn btn-sm btn-primary" data-install-pack="${esc(item.id)}"
             data-pack-provider="${esc(item.provider)}"
+            data-pack-name="${esc(item.name || "")}"
+            data-pack-icon="${esc(item.icon || "")}"
             data-file-id="${esc(item.file_id || "")}"
             data-slug="${esc(item.slug || "")}">${svg("download", 14)} ${esc(t("backups.install_pack"))}</button>
         </div>
@@ -2587,8 +2627,13 @@ async function installPack(btn) {
         body: { project_id: btn.dataset.installPack, file_id: btn.dataset.fileId || null },
       });
     }
-    trackTask(data.task);
-    toast("success", t("backups.pack_started"));
+    trackTask({
+      ...data.task,
+      clientName: btn.dataset.packName || "",
+      clientIcon: btn.dataset.packIcon || "",
+    });
+    toast("success", t("backups.pack_started"), btn.dataset.packName || "", "",
+      btn.dataset.packIcon || "");
     return true;
   } catch (err) {
     toast("error", t("common.error"), err.message);
@@ -2632,6 +2677,8 @@ async function openProjectDetails(item, kind = "modpack", options = {}) {
       ${canInstall ? `<button class="btn btn-primary" data-detail-install
         data-pack-provider="${esc(provider)}"
         data-install-pack="${esc(projectId)}"
+        data-pack-name="${esc(item.name || "")}"
+        data-pack-icon="${esc(item.icon || "")}"
         data-file-id="${esc(item.file_id || "")}"
         data-slug="${esc(item.slug || "")}">${svg("download", 16)} ${esc(installLabel)}</button>` : ""}`,
   });
@@ -2640,7 +2687,7 @@ async function openProjectDetails(item, kind = "modpack", options = {}) {
     if (!isPack) btn.disabled = true;
     const ok = isPack
       ? await installPack(btn)
-      : await installMod(projectId, title, provider, kind);
+      : await installMod(projectId, title, provider, kind, item.icon || "");
     if (ok) closeModal();
     else if (!isPack) btn.disabled = false;
   });
