@@ -2154,39 +2154,6 @@ function renderBackups(host) {
         <p class="sub">${esc(t("backups.subtitle"))}</p>
       </div>
     </div>
-    <div class="builds-layout">
-      <div class="builds-main">
-        <div class="card">
-          <div class="card-title">${esc(t("backups.export"))}</div>
-          ${S.profiles.length ? `
-            <div class="field">
-              <label>${esc(t("backups.profile"))}</label>
-              <select class="select" id="exportProfile">
-                ${S.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === S.backupProfileId ? "selected" : ""}>${esc(p.name)} · ${esc(p.mc_version)}</option>`).join("")}
-              </select>
-            </div>
-            <div class="field"><label class="check"><input type="checkbox" id="exportSaves"> ${esc(t("backups.include_saves"))}</label></div>
-            <button class="btn btn-primary" id="doExportBtn">${svg("archive", 16)} ${esc(t("backups.export_btn"))}</button>`
-            : `<p class="muted" style="font-size:12.5px">${esc(t("profiles.empty"))}</p>`}
-        </div>
-        <div class="card">
-          <div class="card-title"><span>${esc(t("backups.exports"))}</span><button class="btn btn-sm" id="refreshExports">${svg("refresh", 14)}</button></div>
-          <div id="exportsBox"><p class="muted" style="font-size:12.5px">${esc(t("common.loading"))}</p></div>
-        </div>
-      </div>
-      <div class="card builds-import">
-        <div class="card-title">${esc(t("backups.import"))}</div>
-        <p class="hint">${esc(t("backups.import_hint"))}</p>
-        <input type="file" id="importFile" accept=".zip,.mrpack" class="hidden">
-        <button class="btn" id="doImportBtn">${svg("upload", 16)} ${esc(t("backups.import_btn"))}</button>
-        <div class="divider"></div>
-        <div class="card-sub">${esc(t("backups.modrinth_import"))}</div>
-        <input class="input" id="modrinthPackUrl" placeholder="${esc(t("backups.modrinth_placeholder"))}">
-        <p class="hint">${esc(t("backups.modrinth_hint"))}</p>
-        <button class="btn" id="doModrinthImport">${svg("download", 16)} ${esc(t("backups.modrinth_btn"))}</button>
-      </div>
-    </div>
-    <div class="section-gap"></div>
     <div class="card builds-catalog">
       <div class="card-title">
         <span>${esc(t("backups.catalog"))}</span>
@@ -2199,11 +2166,28 @@ function renderBackups(host) {
         ${esc(t("mods.cf_key_hint"))}
         <button class="link-btn" id="packGoSettings">${esc(t("nav.settings"))}</button>
       </div>
-      <div class="search builds-pack-search">
-        <input class="input" id="packQuery" placeholder="${esc(t("backups.catalog_ph"))}" value="${esc(S.packs.query)}">
-        <button class="btn btn-primary" id="packSearchBtn">${svg("search", 16)} ${esc(t("mods.search_btn"))}</button>
+      <div class="builds-catalog-toolbar">
+        <div class="search builds-pack-search">
+          <input class="input" id="packQuery" placeholder="${esc(t("backups.catalog_ph"))}" value="${esc(S.packs.query)}">
+          <button class="btn btn-primary" id="packSearchBtn">${svg("search", 16)} ${esc(t("mods.search_btn"))}</button>
+        </div>
+        <input type="file" id="importFile" accept=".zip,.mrpack" class="hidden">
+        <button class="btn btn-sm" id="doImportBtn">${svg("upload", 14)} ${esc(t("backups.import_file"))}</button>
       </div>
       <div id="packResults">${renderPackResults()}</div>
+    </div>
+    <div class="section-gap"></div>
+    <div class="card">
+      <div class="card-title"><span>${esc(t("backups.exports"))}</span><button class="btn btn-sm" id="refreshExports">${svg("refresh", 14)}</button></div>
+      ${S.profiles.length ? `
+        <div class="archives-export">
+          <select class="select" id="exportProfile">
+            ${S.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === S.backupProfileId ? "selected" : ""}>${esc(p.name)} · ${esc(p.mc_version)}</option>`).join("")}
+          </select>
+          <label class="check"><input type="checkbox" id="exportSaves"> ${esc(t("backups.include_saves"))}</label>
+          <button class="btn btn-sm btn-primary" id="doExportBtn">${svg("archive", 14)} ${esc(t("backups.export_btn"))}</button>
+        </div>` : `<p class="hint">${esc(t("profiles.empty"))}</p>`}
+      <div id="exportsBox"><p class="muted" style="font-size:12.5px">${esc(t("common.loading"))}</p></div>
     </div>`;
 
   el("doExportBtn")?.addEventListener("click", async () => {
@@ -2220,29 +2204,6 @@ function renderBackups(host) {
   });
 
   el("doImportBtn")?.addEventListener("click", () => el("importFile")?.click());
-  el("doModrinthImport")?.addEventListener("click", async () => {
-    if (S.importBusy) return;
-    const input = el("modrinthPackUrl");
-    const reference = String(input?.value || "").trim();
-    if (!reference) {
-      toast("error", t("common.error"), t("backups.modrinth_required"));
-      return;
-    }
-    S.importBusy = true;
-    const button = el("doModrinthImport");
-    if (button) button.disabled = true;
-    try {
-      const data = await api("/api/import/modrinth", { method: "POST", body: { url: reference } });
-      trackTask(data.task);
-      toast("success", t("backups.modrinth_started"), reference);
-      if (input) input.value = "";
-    } catch (err) {
-      toast("error", t("common.error"), err.message);
-    } finally {
-      S.importBusy = false;
-      if (button) button.disabled = false;
-    }
-  });
   el("importFile")?.addEventListener("change", async (event) => {
     const file = event.target.files && event.target.files[0];
     if (!file || S.importBusy) {

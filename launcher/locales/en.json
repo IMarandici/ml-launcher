@@ -281,6 +281,7 @@
   "backups.catalog_empty": "No modpacks found",
   "backups.install_pack": "Install",
   "backups.pack_started": "Modpack installation started",
+  "backups.import_file": "Import file",
   "backups.import_btn": "Choose .zip or .mrpack",
   "backups.import_hint": "ML Launcher archives (.zip), Modrinth builds (.mrpack) and CurseForge builds (.zip) are supported. A new profile is created; version, loader, Java and build files are downloaded automatically.",
   "backups.modrinth_import": "Modrinth build by link",

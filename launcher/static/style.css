@@ -1009,3 +1009,9 @@ html[data-theme="glass"] .modal-foot {
 /* Каталог сборок на вкладке «Сборки» */
 .builds-pack-search { max-width: 620px; margin-bottom: 14px; }
 .builds-catalog .result-list { margin-top: 4px; }
+
+/* Вкладка «Сборки»: каталог сверху, экспорт — в карточке архивов */
+.builds-catalog-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.builds-catalog-toolbar .builds-pack-search { flex: 1 1 360px; max-width: none; margin-bottom: 0; }
+.archives-export { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.archives-export .select { max-width: 320px; }

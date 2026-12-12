@@ -281,6 +281,7 @@
   "backups.catalog_empty": "Сборки не найдены",
   "backups.install_pack": "Установить",
   "backups.pack_started": "Установка сборки запущена",
+  "backups.import_file": "Импорт файла",
   "backups.import_btn": "Выбрать .zip или .mrpack",
   "backups.import_hint": "Поддерживаются архивы ML Launcher (.zip), сборки Modrinth (.mrpack) и CurseForge (.zip). Создастся новый профиль, версия, загрузчик, Java и файлы сборки загрузятся автоматически.",
   "backups.modrinth_import": "Сборка Modrinth по ссылке",
