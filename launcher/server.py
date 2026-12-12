@@ -188,6 +188,8 @@ def make_handler(state: ServerState) -> type[BaseHTTPRequestHandler]:
             csp = (
                 "default-src 'self'; img-src 'self' data: https:; "
                 "style-src 'self' 'unsafe-inline'; script-src 'self'; "
+                "frame-src https://www.youtube.com https://youtube.com "
+                "https://www.youtube-nocookie.com https://m.youtube.com; "
                 "connect-src 'self'; base-uri 'none'; form-action 'self'"
             )
             self._send(200, data, ctype, {"Content-Security-Policy": csp})

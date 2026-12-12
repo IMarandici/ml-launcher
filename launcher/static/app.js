@@ -80,11 +80,40 @@ function svg(name, size = 18) {
 
 /* ================================================================== utils */
 /* Описание сборок: Markdown + безопасный HTML (marked + DOMPurify). */
+const FRAME_ATTRS = new Set([
+  "src", "width", "height", "title", "allow", "allowfullscreen",
+  "frameborder", "loading", "referrerpolicy",
+]);
+
+function isYouTubeEmbed(src) {
+  try {
+    const url = new URL(String(src || ""), location.origin);
+    if (!/^https?:$/.test(url.protocol)) return false;
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    if (!["youtube.com", "youtube-nocookie.com", "m.youtube.com"].includes(host)) return false;
+    return url.pathname.startsWith("/embed/");
+  } catch (err) {
+    return false;
+  }
+}
+
 if (window.DOMPurify) {
   window.DOMPurify.addHook("afterSanitizeAttributes", (node) => {
     if (node.tagName === "A") {
       node.setAttribute("target", "_blank");
       node.setAttribute("rel", "noreferrer noopener");
+    }
+    if (node.tagName === "IFRAME") {
+      if (!isYouTubeEmbed(node.getAttribute("src"))) {
+        node.remove();
+        return;
+      }
+      Array.from(node.attributes).forEach((attr) => {
+        if (!FRAME_ATTRS.has(attr.name.toLowerCase())) node.removeAttribute(attr.name);
+      });
+      node.setAttribute("allowfullscreen", "");
+      node.setAttribute("loading", "lazy");
+      node.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
     }
   });
 }
@@ -96,7 +125,9 @@ function renderDescription(text) {
     try {
       const html = window.marked.parse(raw, { gfm: true, breaks: false, async: false });
       return window.DOMPurify.sanitize(html, {
-        FORBID_TAGS: ["iframe", "script", "style", "form", "input", "button", "object", "embed"],
+        ADD_TAGS: ["iframe"],
+        ADD_ATTR: ["allowfullscreen", "frameborder", "allow", "loading", "referrerpolicy"],
+        FORBID_TAGS: ["script", "style", "form", "input", "button", "object", "embed"],
         FORBID_ATTR: ["style", "onerror", "onload", "srcdoc"],
       });
     } catch (err) { /* ниже — безопасный текстовый фолбэк */ }

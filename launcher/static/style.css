@@ -1053,6 +1053,17 @@ html[data-theme="glass"] .modal-foot {
 .pack-description a { color: var(--accent); text-decoration: none; }
 .pack-description a:hover { text-decoration: underline; }
 .pack-description img { max-width: 100%; height: auto; border-radius: 8px; margin: 6px 0; }
+.pack-description iframe {
+  display: block;
+  width: 100%;
+  max-width: 560px;
+  aspect-ratio: 16 / 9;
+  height: auto;
+  margin: 10px 0;
+  border: 0;
+  border-radius: 10px;
+  background: #000;
+}
 .pack-description ul,
 .pack-description ol { margin: 8px 0 8px 22px; }
 .pack-description li { margin: 3px 0; }

@@ -78,6 +78,11 @@ class ServerTest(unittest.TestCase):
         self.assertNotIn(b'<div class="brand-mark">ML</div>', raw)
         self.assertIn("text/html", headers["Content-Type"])
         self.assertIn("Content-Security-Policy", headers)
+        csp = headers["Content-Security-Policy"]
+        self.assertIn("frame-src", csp)
+        self.assertIn("https://www.youtube.com", csp)
+        self.assertIn("https://www.youtube-nocookie.com", csp)
+        self.assertIn("script-src 'self'", csp)
 
     def test_static_icon(self):
         status, raw, headers = self.request("GET", "/static/icon.png")
