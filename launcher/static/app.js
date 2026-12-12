@@ -3524,15 +3524,26 @@ function startSnowfall() {
   let width = 0;
   let height = 0;
   let flakes = [];
+  const pointer = { x: -9999, y: -9999 };
+  const onPointerMove = (event) => {
+    pointer.x = event.clientX;
+    pointer.y = event.clientY;
+  };
+  window.addEventListener("pointermove", onPointerMove, { passive: true });
 
-  const makeFlake = (initial) => ({
-    x: Math.random() * width,
-    y: initial ? Math.random() * height : -8,
-    radius: 1 + Math.random() * 2.2,
-    speed: 0.35 + Math.random() * 1.1,
-    drift: -0.45 + Math.random() * 0.9,
-    phase: Math.random() * Math.PI * 2,
-  });
+  const makeFlake = (initial) => {
+    const depth = Math.random();
+    return {
+      x: Math.random() * width,
+      y: initial ? Math.random() * height : -10,
+      depth,
+      radius: 0.7 + depth * 2.6,
+      speed: 0.25 + depth * 1.35,
+      drift: -0.4 + Math.random() * 0.8,
+      phase: Math.random() * Math.PI * 2,
+      alpha: 0.28 + depth * 0.62,
+    };
+  };
 
   const resize = () => {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -3547,20 +3558,56 @@ function startSnowfall() {
     flakes = Array.from({ length: count }, () => makeFlake(true));
   };
 
+  const drawBank = (time) => {
+    const bank = 15;
+    const gradient = ctx.createLinearGradient(0, height - bank, 0, height);
+    gradient.addColorStop(0, "rgba(255, 255, 255, 0)");
+    gradient.addColorStop(1, "rgba(255, 255, 255, 0.20)");
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.moveTo(0, height);
+    for (let x = 0; x <= width; x += 14) {
+      const y = height - bank
+        + Math.sin((x + time * 0.015) / 72) * 3
+        + Math.sin(x / 29) * 1.5;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(width, height);
+    ctx.closePath();
+    ctx.fill();
+  };
+
   const frame = (time) => {
     if (!active) return;
     ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = "rgba(255, 255, 255, 0.82)";
+    drawBank(time);
     flakes.forEach((flake) => {
       flake.y += flake.speed;
-      flake.x += flake.drift + Math.sin(time / 1900 + flake.phase) * 0.3;
-      if (flake.y > height + 10) Object.assign(flake, makeFlake(false));
-      if (flake.x < -12) flake.x = width + 12;
-      if (flake.x > width + 12) flake.x = -12;
+      flake.x += flake.drift + Math.sin(time / 2200 + flake.phase) * (0.15 + flake.depth * 0.35);
+
+      const dx = flake.x - pointer.x;
+      const dy = flake.y - pointer.y;
+      const distance = Math.hypot(dx, dy);
+      if (distance < 92 && distance > 0.1) {
+        const push = (1 - distance / 92) * (1.4 + flake.depth * 1.4);
+        flake.x += dx / distance * push;
+        flake.y += dy / distance * push * 0.55;
+      }
+
+      if (flake.y > height + 12) Object.assign(flake, makeFlake(false));
+      if (flake.x < -14) flake.x = width + 14;
+      if (flake.x > width + 14) flake.x = -14;
+
+      ctx.globalAlpha = flake.alpha;
+      ctx.fillStyle = "#ffffff";
+      ctx.shadowColor = "rgba(255, 255, 255, 0.55)";
+      ctx.shadowBlur = flake.radius * 1.7;
       ctx.beginPath();
       ctx.arc(flake.x, flake.y, flake.radius, 0, Math.PI * 2);
       ctx.fill();
     });
+    ctx.globalAlpha = 1;
+    ctx.shadowBlur = 0;
     snowState.raf = requestAnimationFrame(frame);
   };
 
@@ -3573,6 +3620,7 @@ function startSnowfall() {
       active = false;
       cancelAnimationFrame(this.raf);
       window.removeEventListener("resize", resize);
+      window.removeEventListener("pointermove", onPointerMove);
       canvas.remove();
     },
   };
