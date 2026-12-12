@@ -3,6 +3,6 @@
 Все данные лаунчера хранятся исключительно внутри ROOT_DIR.
 """
 
-__version__ = "1.4.7"
+__version__ = "1.4.8"
 APP_NAME = "ML Launcher"
-USER_AGENT = "MLLauncher/1.4.7 (local; personal launcher)"
+USER_AGENT = "MLLauncher/1.4.8 (local; personal launcher)"
