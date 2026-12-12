@@ -17,6 +17,17 @@ MODRINTH_API = "https://api.modrinth.com/v2"
 CURSEFORGE_API = "https://api.curseforge.com/v1"
 CURSEFORGE_GAME_ID = 432
 CF_LOADERS = {"forge": 1, "fabric": 4, "quilt": 5, "neoforge": 6}
+CF_LOADER_NAMES = {value: key for key, value in CF_LOADERS.items()}
+
+
+def cf_loader_name(value: Any) -> str:
+    """CurseForge отдаёт modLoader числом (1/4/5/6), иногда строкой."""
+    if isinstance(value, int):
+        return CF_LOADER_NAMES.get(value, "")
+    text = str(value or "").strip().lower()
+    if text.isdigit():
+        return CF_LOADER_NAMES.get(int(text), "")
+    return text
 CF_CLASSES = {"mod": 6, "resourcepack": 12, "shader": 6552, "modpack": 4471}
 FOLDERS = {
     "mod": "mods",
@@ -203,7 +214,7 @@ class ModService:
                 version = str(entry.get("gameVersion") or "")
                 if version and version not in versions:
                     versions.append(version)
-                loader = str(entry.get("modLoader") or "").strip().lower()
+                loader = cf_loader_name(entry.get("modLoader"))
                 if loader and loader not in loaders:
                     loaders.append(loader)
             links = mod.get("links") or {}
@@ -839,7 +850,7 @@ class ModService:
                     continue
                 if context["mc"] and str(index.get("gameVersion") or "") != context["mc"]:
                     continue
-                loader = str(index.get("modLoader") or "").lower()
+                loader = cf_loader_name(index.get("modLoader"))
                 if (
                     entry["kind"] == "mod"
                     and context["loader"] not in ("", "vanilla")

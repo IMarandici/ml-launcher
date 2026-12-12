@@ -403,7 +403,7 @@ class CurseForgeTest(unittest.TestCase):
                     "id": 1, "name": "Pack", "summary": "s", "downloadCount": 10,
                     "logo": {"thumbnailUrl": "https://cdn/l.png"},
                     "categories": [{"name": "Adventure"}],
-                    "latestFilesIndexes": [{"gameVersion": "1.20.1", "modLoader": "Forge"}],
+                    "latestFilesIndexes": [{"gameVersion": "1.20.1", "modLoader": 1}],
                     "links": {"websiteUrl": "https://cf/pack"},
                     "screenshots": [{"thumbnailUrl": "https://cdn/s.png"}],
                 }}
@@ -414,8 +414,39 @@ class CurseForgeTest(unittest.TestCase):
         self.assertIn("Hello", pack["description"])
         self.assertIn("<b>world</b>", pack["description"])
         self.assertEqual(pack["game_versions"], ["1.20.1"])
+        self.assertEqual(pack["loaders"], ["forge"])
         self.assertEqual(pack["links"]["website"], "https://cf/pack")
         self.assertEqual(pack["gallery"][0]["url"], "https://cdn/s.png")
+
+    def test_check_updates_curseforge_with_numeric_loader(self):
+        self.app.config.set("curseforge_api_key", "key")
+        mods_dir = self.app.paths.profile_dir(self.profile["id"]) / "mods"
+        jar = mods_dir / "jei.jar"
+        jar.write_bytes(b"old")
+        self.app.profiles.save({
+            **self.app.profiles.get(self.profile["id"]),
+            "mods": [{
+                "file": "mods/" + jar.name, "name": "JEI",
+                "provider": "curseforge", "project_id": "123",
+                "version_id": "7", "kind": "mod", "sha1": "oldsha",
+            }],
+        })
+
+        class CFUpdatesHttp:
+            @staticmethod
+            def post_json(url, payload, headers=None, timeout=None):
+                return {"data": [{
+                    "id": 123,
+                    "latestFilesIndexes": [{
+                        "gameVersion": "1.20.1", "modLoader": 1,
+                        "fileId": 99, "filename": "jei-new.jar",
+                    }],
+                }]}
+
+        self.app.http = CFUpdatesHttp()
+        result = self.app.mods.check_updates(self.profile["id"])
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["updates"][0]["version_id"], "99")
 
     def test_project_icon_curseforge(self):
         self.app.config.set("curseforge_api_key", "key")

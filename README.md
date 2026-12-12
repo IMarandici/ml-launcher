@@ -121,7 +121,7 @@ Python 3.12+; для сборки — PyInstaller, pywebview и Pillow (икон
 ```powershell
 python -m pip install -r requirements.txt
 python -m launcher --root D:\MLData
-python -m unittest discover -s tests     # 234 теста
+python -m unittest discover -s tests     # 235 тестов
 python scripts\live_check.py C:\Temp\ml-live
 ```
 
