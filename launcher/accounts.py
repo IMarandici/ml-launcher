@@ -18,6 +18,8 @@ XBL_URL = "https://user.auth.xboxlive.com/user/authenticate"
 XSTS_URL = "https://xsts.auth.xboxlive.com/xsts/authorize"
 MC_LOGIN_URL = "https://api.minecraftservices.com/authentication/login_with_xbox"
 MC_PROFILE_URL = "https://api.minecraftservices.com/minecraft/profile"
+MC_SKINS_URL = "https://api.minecraftservices.com/minecraft/profile/skins"
+MC_CAPES_ACTIVE_URL = "https://api.minecraftservices.com/minecraft/profile/capes/active"
 
 NICK_RE = re.compile(r"^[A-Za-z0-9_]{3,16}$")
 AVATAR_TTL = 24 * 60 * 60
@@ -180,14 +182,36 @@ class AccountService:
         """PNG-текстура плаща, если у аккаунта он есть."""
         return self._texture(account, "cape")
 
-    def _texture(self, account: dict, kind: str) -> bytes | None:
+    def _texture_paths(self, account: dict, kind: str) -> tuple[Any, Any]:
         raw_uuid = str(account.get("uuid") or "").replace("-", "")
         uuid = raw_uuid if re.fullmatch(r"[0-9a-fA-F]{32}", raw_uuid) else ""
-        username = str(account.get("username") or "").strip()
         key = uuid or re.sub(r"[^A-Za-z0-9_-]+", "_", str(account.get("id") or "account"))[:64]
         folder = self.app.paths.skins if kind == "skin" else self.app.paths.capes
         cache = folder / f"{key or 'account'}.png"
         marker = folder / f"{key or 'account'}.v{TEXTURE_CACHE_VERSION}.none"
+        return cache, marker
+
+    def invalidate_textures(self, account: dict, *kinds: str) -> None:
+        targets = kinds or ("skin", "cape", "avatar")
+        for kind in targets:
+            if kind == "avatar":
+                raw_uuid = str(account.get("uuid") or "").replace("-", "")
+                uuid = raw_uuid if re.fullmatch(r"[0-9a-fA-F]{32}", raw_uuid) else ""
+                key = uuid or re.sub(
+                    r"[^A-Za-z0-9_-]+", "_", str(account.get("id") or "account")
+                )[:64]
+                path = self.app.paths.avatars / f"{key or 'account'}.png"
+                path.unlink(missing_ok=True)
+                continue
+            cache, marker = self._texture_paths(account, kind)
+            cache.unlink(missing_ok=True)
+            marker.unlink(missing_ok=True)
+
+    def _texture(self, account: dict, kind: str) -> bytes | None:
+        raw_uuid = str(account.get("uuid") or "").replace("-", "")
+        uuid = raw_uuid if re.fullmatch(r"[0-9a-fA-F]{32}", raw_uuid) else ""
+        username = str(account.get("username") or "").strip()
+        cache, marker = self._texture_paths(account, kind)
 
         cached: bytes | None = None
         if cache.is_file():
@@ -287,6 +311,99 @@ class AccountService:
         if kind == "cape":
             return width == 2 * height
         return width == height or width == 2 * height
+
+    # ------------------------------------------------------- change skin/cape
+    def _msa_session(self, account: dict) -> tuple[dict, str]:
+        if account.get("type") != "msa":
+            raise AuthError("Смена скина и плаща доступна только для аккаунта Microsoft")
+        current = self.refresh_if_needed(account)
+        token = str(current.get("access_token") or "")
+        if not token:
+            raise AuthError("Нет токена Minecraft Services — войдите заново")
+        return current, token
+
+    def _profile_data(self, account: dict, token: str) -> dict:
+        data = self.app.http.get_json(
+            MC_PROFILE_URL, headers={"Authorization": f"Bearer {token}"}
+        )
+        if not isinstance(data, dict):
+            raise AuthError("Minecraft Services вернул некорректный профиль")
+        return data
+
+    def capes(self, account: dict) -> list[dict]:
+        current, token = self._msa_session(account)
+        data = self._profile_data(current, token)
+        result = []
+        for item in data.get("capes") or []:
+            if not isinstance(item, dict):
+                continue
+            url = str(item.get("url") or "")
+            if url.startswith("http://textures.minecraft.net/"):
+                url = "https://" + url[len("http://"):]
+            result.append({
+                "id": str(item.get("id") or ""),
+                "alias": str(item.get("alias") or ""),
+                "url": url,
+                "active": str(item.get("state") or "").upper() == "ACTIVE",
+            })
+        return result
+
+    def set_skin(self, account: dict, image: bytes, variant: str = "classic") -> dict:
+        if not self._is_texture(image, "skin"):
+            raise ValueError("Скин должен быть PNG 64×64 или 64×32")
+        variant = "slim" if str(variant or "").lower() == "slim" else "classic"
+        current, token = self._msa_session(account)
+        self.app.http.post_multipart(
+            MC_SKINS_URL,
+            {"variant": variant},
+            {"file": ("skin.png", image, "image/png")},
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=30,
+        )
+        cache, marker = self._texture_paths(current, "skin")
+        try:
+            atomic_write(cache, image)
+            marker.unlink(missing_ok=True)
+        except OSError:
+            pass
+        self.invalidate_textures(current, "avatar")
+        return {"ok": True, "variant": variant}
+
+    def set_cape(self, account: dict, cape_id: str | None = None) -> dict:
+        current, token = self._msa_session(account)
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+        if cape_id:
+            self.app.http.request(
+                "PUT",
+                MC_CAPES_ACTIVE_URL,
+                headers={**headers, "Content-Type": "application/json"},
+                body=json.dumps({"capeId": str(cape_id)}).encode("utf-8"),
+                timeout=30,
+            )
+        else:
+            self.app.http.request("DELETE", MC_CAPES_ACTIVE_URL, headers=headers, timeout=30)
+        self.invalidate_textures(current, "cape")
+        if cape_id:
+            try:
+                data = self._profile_data(current, token)
+                active = next(
+                    (item for item in data.get("capes") or []
+                     if isinstance(item, dict)
+                     and str(item.get("state") or "").upper() == "ACTIVE"),
+                    None,
+                )
+                url = str((active or {}).get("url") or "")
+                if url:
+                    if url.startswith("http://textures.minecraft.net/"):
+                        url = "https://" + url[len("http://"):]
+                    image = self.app.http.request("GET", url, timeout=15)
+                    if self._is_texture(image, "cape"):
+                        cache, marker = self._texture_paths(current, "cape")
+                        atomic_write(cache, image)
+                        marker.unlink(missing_ok=True)
+            except Exception:  # noqa: BLE001
+                pass
+        return {"ok": True}
 
     # ------------------------------------------------------------- microsoft
     def _client_id(self) -> str:

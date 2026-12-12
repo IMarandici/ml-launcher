@@ -264,5 +264,90 @@ class MicrosoftFlowTest(unittest.TestCase):
         self.assertIs(self.app.accounts.refresh_if_needed(account), account)
 
 
+class MsaSkinCapeTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.app = App(Path(self.tmp.name))
+        self.addCleanup(self.tmp.cleanup)
+        self.account = {
+            "id": "msa-test", "type": "msa", "username": "Steve",
+            "uuid": "fb7d497f18f942efae9fb74fc60b0793",
+            "access_token": "mc-token", "expires_at": int(time.time()) + 3600,
+        }
+
+    def test_set_skin_uploads_and_caches(self):
+        skin = png_texture(64, 64)
+        calls = {}
+
+        def post_multipart(url, fields, files, **kwargs):
+            calls["url"] = url
+            calls["fields"] = fields
+            calls["files"] = files
+            calls["headers"] = kwargs.get("headers")
+            return {}
+
+        self.app.http.post_multipart = post_multipart
+        result = self.app.accounts.set_skin(self.account, skin, "slim")
+        self.assertEqual(result["variant"], "slim")
+        self.assertEqual(calls["fields"], {"variant": "slim"})
+        self.assertEqual(calls["files"]["file"][1], skin)
+        self.assertEqual(calls["headers"]["Authorization"], "Bearer mc-token")
+        cache = self.app.paths.skins / "fb7d497f18f942efae9fb74fc60b0793.png"
+        self.assertEqual(cache.read_bytes(), skin)
+
+    def test_set_skin_rejects_bad_png(self):
+        with self.assertRaises(ValueError):
+            self.app.accounts.set_skin(self.account, b"not a png")
+
+    def test_offline_account_cannot_change_skin(self):
+        account = {"id": "offline", "type": "offline", "username": "Steve", "uuid": "u"}
+        with self.assertRaises(AuthError):
+            self.app.accounts.set_skin(account, png_texture(64, 64))
+
+    def test_capes_list(self):
+        cape_url = "http://textures.minecraft.net/texture/cape"
+
+        def get_json(url, **kwargs):
+            self.assertEqual(kwargs["headers"]["Authorization"], "Bearer mc-token")
+            return {"capes": [{
+                "id": "cape-1", "alias": "Migrator", "url": cape_url,
+                "state": "ACTIVE",
+            }]}
+
+        self.app.http.get_json = get_json
+        capes = self.app.accounts.capes(self.account)
+        self.assertEqual(capes[0]["alias"], "Migrator")
+        self.assertTrue(capes[0]["active"])
+        self.assertTrue(capes[0]["url"].startswith("https://"))
+
+    def test_set_cape_and_clear(self):
+        cape = png_texture(64, 32)
+        calls = []
+
+        def request(method, url, **kwargs):
+            calls.append((method, url))
+            if method == "GET":
+                return cape
+            return b"{}"
+
+        def get_json(url, **kwargs):
+            return {"capes": [{
+                "id": "cape-1", "alias": "Migrator",
+                "url": "https://textures.minecraft.net/texture/cape",
+                "state": "ACTIVE",
+            }]}
+
+        self.app.http.request = request
+        self.app.http.get_json = get_json
+        self.app.accounts.set_cape(self.account, "cape-1")
+        self.assertIn(("PUT", "https://api.minecraftservices.com/minecraft/profile/capes/active"), calls)
+        cache = self.app.paths.capes / "fb7d497f18f942efae9fb74fc60b0793.png"
+        self.assertEqual(cache.read_bytes(), cape)
+
+        calls.clear()
+        self.app.accounts.set_cape(self.account, None)
+        self.assertIn(("DELETE", "https://api.minecraftservices.com/minecraft/profile/capes/active"), calls)
+
+
 if __name__ == "__main__":
     unittest.main()

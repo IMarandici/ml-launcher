@@ -42,6 +42,8 @@ BMCLAPI) и HTTP(S)-прокси.
 - Offline (ник 3–16, детерминированный UUID) и Microsoft (device code → Xbox → XSTS → Minecraft).
 - Аватар скина в сайдбаре и списке, быстрое переключение; гость `Player` без аккаунта.
 - 3D-предпросмотр скина и плаща; текстуры кэшируются в `cache\`.
+- Смена скина (PNG 64×64/64×32, Classic/Slim) и плаща списком доступных —
+  для аккаунта Microsoft; изменения применяются через Minecraft Services.
 - Код входа Microsoft копируется одной кнопкой (или кликом по коду).
 
 ### Моды и сборки
@@ -128,7 +130,7 @@ Python 3.12+; для сборки — PyInstaller, pywebview и Pillow (икон
 ```powershell
 python -m pip install -r requirements.txt
 python -m launcher --root D:\MLData
-python -m unittest discover -s tests     # 238 тестов
+python -m unittest discover -s tests     # 244 теста
 python scripts\live_check.py C:\Temp\ml-live
 ```
 

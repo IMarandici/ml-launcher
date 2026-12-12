@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import mimetypes
 import os
@@ -15,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 
+from .accounts import AuthError
 from .app import App
 from .archive import ArchiveError
 from .net import DEFAULT_MIRROR
@@ -533,6 +535,49 @@ def dispatch(h: "BaseHTTPRequestHandler", state: ServerState, method: str,
         except (BrokenPipeError, ConnectionResetError):
             pass
         return None
+
+    if len(parts) == 3 and parts[0] == "accounts" and method == "GET" and parts[2] == "capes":
+        account = app.accounts.get(parts[1])
+        if not account:
+            raise ApiError("Аккаунт не найден", 404)
+        try:
+            return {"capes": app.accounts.capes(account)}
+        except AuthError as exc:
+            raise ApiError(str(exc), 400) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise ApiError(f"Не удалось получить плащи: {exc}", 502) from exc
+
+    if len(parts) == 3 and parts[0] == "accounts" and method == "POST" and parts[2] == "skin":
+        account = app.accounts.get(parts[1])
+        if not account:
+            raise ApiError("Аккаунт не найден", 404)
+        raw = str(body.get("image") or "")
+        if raw.startswith("data:"):
+            raw = raw.split(",", 1)[-1]
+        try:
+            image = base64.b64decode(raw, validate=True)
+        except Exception as exc:  # noqa: BLE001
+            raise ApiError("Некорректный файл скина") from exc
+        if len(image) > 2 * 1024 * 1024:
+            raise ApiError("Скин больше 2 МБ")
+        try:
+            return app.accounts.set_skin(account, image, str(body.get("variant") or "classic"))
+        except (AuthError, ValueError) as exc:
+            raise ApiError(str(exc), 400) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise ApiError(f"Не удалось сменить скин: {exc}", 502) from exc
+
+    if len(parts) == 3 and parts[0] == "accounts" and method == "POST" and parts[2] == "cape":
+        account = app.accounts.get(parts[1])
+        if not account:
+            raise ApiError("Аккаунт не найден", 404)
+        cape_id = body.get("cape_id")
+        try:
+            return app.accounts.set_cape(account, str(cape_id) if cape_id else None)
+        except AuthError as exc:
+            raise ApiError(str(exc), 400) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise ApiError(f"Не удалось сменить плащ: {exc}", 502) from exc
 
     if len(parts) >= 2 and parts[0] == "accounts":
         account_id = parts[1]

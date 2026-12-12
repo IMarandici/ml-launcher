@@ -11,6 +11,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -739,6 +740,46 @@ class HttpClient:
             merged.update(headers)
         body = urllib.parse.urlencode(fields).encode("utf-8")
         raw = self.request("POST", url, headers=merged, body=body, timeout=timeout)
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except ValueError as exc:
+            raise NetworkError(f"Некорректный JSON от {url}") from exc
+
+    def post_multipart(
+        self,
+        url: str,
+        fields: dict[str, str],
+        files: dict[str, tuple[str, bytes, str]],
+        *,
+        headers: dict[str, str] | None = None,
+        timeout: int | None = None,
+    ) -> Any:
+        boundary = "----MLLauncher" + uuid.uuid4().hex
+        chunks: list[bytes] = []
+        for name, value in fields.items():
+            chunks.append(
+                f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"'
+                f"\r\n\r\n{value}\r\n".encode("utf-8")
+            )
+        for name, (filename, data, content_type) in files.items():
+            chunks.append(
+                f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"; '
+                f'filename="{filename}"\r\nContent-Type: {content_type}\r\n\r\n'.encode("utf-8")
+            )
+            chunks.append(data)
+            chunks.append(b"\r\n")
+        chunks.append(f"--{boundary}--\r\n".encode("utf-8"))
+        merged = {
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Accept": "application/json",
+        }
+        if headers:
+            merged.update(headers)
+        raw = self.request(
+            "POST", url, headers=merged, body=b"".join(chunks), timeout=timeout
+        )
+        if not raw:
+            return {}
         try:
             return json.loads(raw.decode("utf-8"))
         except ValueError as exc:

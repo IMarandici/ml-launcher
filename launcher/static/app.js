@@ -2037,6 +2037,7 @@ function openAccountSwitcher() {
 function renderAccounts(host) {
   const accounts = S.accounts || [];
   const account = currentAccount();
+  const canEditSkin = !!account && account.type === "msa";
   const previewName = account ? account.username : t("accounts.guest_name");
   const previewType = account ? t(`accounts.type.${account.type}`) : t("accounts.preview_guest");
   host.innerHTML = `
@@ -2086,6 +2087,11 @@ function renderAccounts(host) {
           <span class="badge" id="capeBadge">${esc(t("accounts.preview_checking"))}</span>
         </div>
         <p class="hint">${esc(t("accounts.preview_hint"))}</p>
+        <div class="skin-actions">
+          <button class="btn btn-sm" id="changeSkinBtn" ${canEditSkin ? "" : "disabled"}>${svg("edit", 14)} ${esc(t("accounts.change_skin"))}</button>
+          <button class="btn btn-sm" id="changeCapeBtn" ${canEditSkin ? "" : "disabled"}>${svg("archive", 14)} ${esc(t("accounts.change_cape"))}</button>
+        </div>
+        ${account && !canEditSkin ? `<p class="hint">${esc(t("accounts.skin_msa_only"))}</p>` : ""}
       </aside>
     </div>`;
 
@@ -2100,6 +2106,8 @@ function renderAccounts(host) {
   });
 
   el("msLoginBtn")?.addEventListener("click", startMicrosoftLogin);
+  el("changeSkinBtn")?.addEventListener("click", () => openSkinEditor(account));
+  el("changeCapeBtn")?.addEventListener("click", () => openCapeEditor(account));
 
   qsa("[data-account-action]", host).forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -2130,6 +2138,135 @@ function renderAccounts(host) {
     img.addEventListener("error", () => img.remove());
   });
   mountSkinPreview();
+}
+
+function openSkinEditor(account) {
+  if (!account || account.type !== "msa") return;
+  let payload = "";
+  let variant = "classic";
+  const modal = openModal({
+    title: t("accounts.skin_title"),
+    wide: true,
+    body: `
+      <div class="skin-editor">
+        <div class="skin-editor-preview">
+          <img id="skinUploadPreview" src="/api/accounts/${encodeURIComponent(account.id)}/skin?t=${Date.now()}" alt="">
+        </div>
+        <div class="skin-editor-fields">
+          <div class="field">
+            <label>${esc(t("accounts.skin_file"))}</label>
+            <input class="input" type="file" id="skinFile" accept="image/png">
+            <div class="hint">${esc(t("accounts.skin_hint"))}</div>
+          </div>
+          <div class="field">
+            <label>${esc(t("accounts.skin_variant"))}</label>
+            <div class="segmented" id="skinVariant">
+              <button type="button" data-skin-variant="classic" class="active">${esc(t("accounts.skin_classic"))}</button>
+              <button type="button" data-skin-variant="slim">${esc(t("accounts.skin_slim"))}</button>
+            </div>
+          </div>
+        </div>
+      </div>`,
+    footer: `
+      <button class="btn" data-modal-close>${esc(t("common.cancel"))}</button>
+      <button class="btn btn-primary" id="uploadSkinBtn">${svg("upload", 16)} ${esc(t("accounts.skin_upload"))}</button>`,
+  });
+  const fileInput = qs("#skinFile", modal);
+  const preview = qs("#skinUploadPreview", modal);
+  const button = qs("#uploadSkinBtn", modal);
+  fileInput?.addEventListener("change", () => {
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      toast("error", t("common.error"), t("accounts.skin_too_big"));
+      fileInput.value = "";
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      payload = String(reader.result || "");
+      if (preview) preview.src = payload;
+    };
+    reader.readAsDataURL(file);
+  });
+  qsa("[data-skin-variant]", modal).forEach((btn) => {
+    btn.addEventListener("click", () => {
+      variant = btn.dataset.skinVariant;
+      qsa("[data-skin-variant]", modal).forEach((item) => {
+        item.classList.toggle("active", item === btn);
+      });
+    });
+  });
+  button?.addEventListener("click", async () => {
+    if (!payload) {
+      toast("error", t("common.error"), t("accounts.skin_file"));
+      return;
+    }
+    button.disabled = true;
+    try {
+      await api(`/api/accounts/${encodeURIComponent(account.id)}/skin`, {
+        method: "POST",
+        body: { image: payload.split(",").pop(), variant },
+      });
+      toast("success", t("accounts.skin_updated"));
+      closeModal();
+      renderView();
+    } catch (err) {
+      toast("error", t("common.error"), err.message);
+      button.disabled = false;
+    }
+  });
+}
+
+function openCapeEditor(account) {
+  if (!account || account.type !== "msa") return;
+  openModal({
+    title: t("accounts.cape_title"),
+    wide: true,
+    body: `<div id="capeList" class="cape-list"><span class="spin"></span> ${esc(t("common.loading"))}</div>`,
+    footer: `<button class="btn" data-modal-close>${esc(t("common.close"))}</button>`,
+  });
+  const paint = (capes) => {
+    const box = el("capeList");
+    if (!box) return;
+    const active = capes.some((cape) => cape.active);
+    box.innerHTML = `
+      <button type="button" class="cape-option ${active ? "" : "active"}" data-cape-id="">
+        <span class="cape-none">${svg("x", 22)}</span>
+        <span>${esc(t("accounts.cape_none"))}</span>
+      </button>
+      ${capes.map((cape) => `
+        <button type="button" class="cape-option ${cape.active ? "active" : ""}" data-cape-id="${esc(cape.id)}">
+          ${cape.url ? `<img src="${esc(cape.url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}
+          <span>${esc(cape.alias || cape.id)}</span>
+        </button>`).join("")}`;
+    if (!capes.length) {
+      box.insertAdjacentHTML("beforeend", `<p class="hint" style="grid-column:1/-1">${esc(t("accounts.cape_empty"))}</p>`);
+    }
+    qsa("[data-cape-id]", box).forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          await api(`/api/accounts/${encodeURIComponent(account.id)}/cape`, {
+            method: "POST",
+            body: { cape_id: btn.dataset.capeId || null },
+          });
+          toast("success", t("accounts.cape_updated"));
+          closeModal();
+          renderView();
+        } catch (err) {
+          toast("error", t("common.error"), err.message);
+          btn.disabled = false;
+        }
+      });
+    });
+  };
+  api(`/api/accounts/${encodeURIComponent(account.id)}/capes`)
+    .then((data) => paint(data.capes || []))
+    .catch((err) => {
+      const box = el("capeList");
+      if (box) box.innerHTML = `<span class="badge red">${esc(err.message)}</span>`;
+    });
 }
 
 /* ------------------------------------------------------------ 3D skin preview */
@@ -2169,11 +2306,12 @@ async function mountSkinPreview() {
   }
 
   const account = currentAccount();
+  const textureStamp = Date.now();
   const skinUrl = account
-    ? `/api/accounts/${encodeURIComponent(account.id)}/skin`
+    ? `/api/accounts/${encodeURIComponent(account.id)}/skin?t=${textureStamp}`
     : "/static/vendor/default.png";
   const capeUrl = account
-    ? `/api/accounts/${encodeURIComponent(account.id)}/cape`
+    ? `/api/accounts/${encodeURIComponent(account.id)}/cape?t=${textureStamp}`
     : null;
   const [skinOk, capeOk] = await Promise.all([
     textureAvailable(skinUrl),
@@ -2331,6 +2469,7 @@ function initColorPicker(host) {
   const presets = qsa("[data-palette]", host);
   const targetButtons = qsa("[data-accent-target]", host);
   const dots = qsa("[data-accent-dot]", host);
+  const inlineInputs = qsa("[data-accent-input]", host);
   const ui = () => (S.boot.config && S.boot.config.ui) || {};
   let target = S.accentTarget === "left" ? "left" : "right";
   const accentKey = () => target === "left" ? "accent_left" : "accent_right";
@@ -2432,6 +2571,10 @@ function initColorPicker(host) {
       const side = dot.dataset.accentDot;
       dot.style.setProperty("--dot", accents[side] || accents.right);
     });
+    inlineInputs.forEach((input) => {
+      const side = input.dataset.accentInput;
+      if (document.activeElement !== input) input.value = accents[side] || accents.right;
+    });
     presets.forEach((btn) => {
       const preset = PALETTES.find((item) => item.id === btn.dataset.palette);
       btn.classList.toggle(
@@ -2470,6 +2613,25 @@ function initColorPicker(host) {
   };
   targetButtons.forEach((btn) => {
     btn.addEventListener("click", () => switchTarget(btn.dataset.accentTarget));
+  });
+  inlineInputs.forEach((input) => {
+    input.addEventListener("focus", () => switchTarget(input.dataset.accentInput));
+    input.addEventListener("change", () => {
+      const side = input.dataset.accentInput;
+      const parsed = normalizeHex(input.value);
+      if (!parsed) {
+        input.value = accentsFromUi(ui())[side];
+        return;
+      }
+      switchTarget(side);
+      updateColor(parsed, true);
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        input.blur();
+      }
+    });
   });
 
   const point = (event) => {
@@ -2606,15 +2768,16 @@ function renderSettings(host) {
           <p class="hint" style="margin-top:8px">${esc(t("settings.theme_hint"))}</p>
           <div class="field" style="margin-top:12px">
             <label>${esc(t("settings.color"))}</label>
-            <div class="segmented accent-target" id="accentTarget">
-              <button type="button" data-accent-target="left" class="${accentTarget === "left" ? "active" : ""}">
-                <span class="accent-dot" data-accent-dot="left" style="--dot:${accents.left}"></span>
-                ${esc(t("settings.color_left"))}
-              </button>
-              <button type="button" data-accent-target="right" class="${accentTarget === "right" ? "active" : ""}">
-                <span class="accent-dot" data-accent-dot="right" style="--dot:${accents.right}"></span>
-                ${esc(t("settings.color_right"))}
-              </button>
+            <div class="accent-cards" id="accentTarget">
+              ${["left", "right"].map((side) => `
+                <div class="accent-card ${accentTarget === side ? "active" : ""}" data-accent-target="${side}">
+                  <span class="accent-dot" data-accent-dot="${side}" style="--dot:${accents[side]}"></span>
+                  <div class="accent-card-main">
+                    <span class="accent-card-label">${esc(t(`settings.color_${side}`))}</span>
+                    <input class="input accent-hex" data-accent-input="${side}"
+                      value="${accents[side]}" maxlength="7" spellcheck="false">
+                  </div>
+                </div>`).join("")}
             </div>
             <div class="color-picker">
               <canvas id="colorWheel" class="color-wheel" width="380" height="380"
@@ -3547,6 +3710,23 @@ function applyNewYear(enabled) {
   root.dataset.newYear = enabled ? "true" : "false";
   if (enabled && !snowState) startSnowfall();
   if (!enabled && snowState) stopSnowfall();
+  const existing = document.getElementById("garland");
+  if (enabled && !existing) createGarland();
+  if (!enabled && existing) existing.remove();
+}
+
+function createGarland() {
+  const main = document.querySelector(".main");
+  if (!main || document.getElementById("garland")) return;
+  const colors = ["#ff5d5d", "#ffd166", "#5eead4", "#7dd3fc", "#c4b5fd", "#fb7185"];
+  const count = Math.max(10, Math.min(22, Math.round(window.innerWidth / 80)));
+  const garland = document.createElement("div");
+  garland.id = "garland";
+  garland.setAttribute("aria-hidden", "true");
+  garland.innerHTML = Array.from({ length: count }, (_, index) => `
+    <span class="garland-bulb" style="--bulb:${colors[index % colors.length]};
+      --delay:${(index % 7) * 0.23}s;--sag:${index % 2 ? 3 : 0}px"></span>`).join("");
+  main.prepend(garland);
 }
 
 function startSnowfall() {

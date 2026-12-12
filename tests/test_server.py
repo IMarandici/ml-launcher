@@ -1,3 +1,4 @@
+import base64
 import json
 import tempfile
 import threading
@@ -216,6 +217,43 @@ class ServerTest(unittest.TestCase):
         status, data = self.json("POST", "/api/settings", {"ui": {"glass": False}})
         self.assertEqual(status, 200)
         self.assertFalse(data["config"]["ui"]["glass"])
+
+    def test_account_skin_and_cape_change_routes(self):
+        account = self.app.accounts.add_offline("Steve")
+        seen = {}
+        self.app.accounts.set_skin = lambda acc, image, variant: seen.update(
+            skin=(image, variant)
+        ) or {"ok": True}
+        self.app.accounts.set_cape = lambda acc, cape_id: seen.update(
+            cape=cape_id
+        ) or {"ok": True}
+        self.app.accounts.capes = lambda acc: [{
+            "id": "cape-1", "alias": "Migrator", "url": "https://cdn/cape.png",
+            "active": True,
+        }]
+
+        skin = png_texture(64, 64)
+        status, data = self.json("POST", f"/api/accounts/{account['id']}/skin", {
+            "image": base64.b64encode(skin).decode(), "variant": "slim",
+        })
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"])
+        self.assertEqual(seen["skin"], (skin, "slim"))
+
+        status, data = self.json("POST", f"/api/accounts/{account['id']}/cape", {
+            "cape_id": "cape-1",
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(seen["cape"], "cape-1")
+
+        status, data = self.json("GET", f"/api/accounts/{account['id']}/capes")
+        self.assertEqual(status, 200)
+        self.assertEqual(data["capes"][0]["alias"], "Migrator")
+
+        status, data = self.json("POST", f"/api/accounts/{account['id']}/skin", {
+            "image": "not-base64!!!", "variant": "classic",
+        })
+        self.assertEqual(status, 400)
 
     def test_palette_setting(self):
         status, data = self.json("POST", "/api/settings", {"ui": {"palette": "ocean"}})
