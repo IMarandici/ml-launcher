@@ -2570,29 +2570,7 @@ function renderSettings(host) {
     </div>
     <form id="settingsForm">
       <div class="settings-layout">
-        <div class="settings-col">
-        <div class="card">
-          <div class="card-title">${esc(t("settings.general"))}</div>
-          <div class="field">
-            <label>${esc(t("settings.language"))}</label>
-            <select class="select" name="language">
-              ${(S.boot.languages || []).map((l) => `<option value="${esc(l.code)}" ${l.code === S.lang ? "selected" : ""}>${esc(l.native)} (${esc(l.code)})</option>`).join("")}
-            </select>
-            <div class="hint">${esc(t("settings.language_hint"))}</div>
-          </div>
-          <div class="divider"></div>
-          <div class="field">
-            <label>${esc(t("settings.root"))}</label>
-            <div class="path-box" title="${esc((S.boot.app && S.boot.app.root) || "")}">${esc((S.boot.app && S.boot.app.root) || "")}</div>
-            <div class="hint">${esc(t("settings.root_hint"))}</div>
-          </div>
-          <div class="settings-actions">
-            <button type="button" class="btn btn-sm" id="openRootBtn">${svg("folder", 14)} ${esc(t("common.open_folder"))}</button>
-            <button type="button" class="btn btn-sm" id="reloadLocales">${svg("refresh", 14)} ${esc(t("settings.reload_locales"))}</button>
-          </div>
-        </div>
-
-        <div class="card">
+        <div class="card settings-wide">
           <div class="card-title">${esc(t("settings.appearance"))}</div>
           <div class="segmented" id="themeSwitch">
             <button type="button" data-theme-choice="classic" class="${ui.glass ? "" : "active"}">${esc(t("settings.theme_classic"))}</button>
@@ -2631,6 +2609,27 @@ function renderSettings(host) {
           <div class="field" style="margin-top:12px">
             <label class="check"><input type="checkbox" id="newYearToggle" ${ui.new_year ? "checked" : ""}> ${esc(t("settings.new_year"))}</label>
             <div class="hint">${esc(t("settings.new_year_hint"))}</div>
+          </div>
+        </div>
+        <div class="settings-col">
+        <div class="card">
+          <div class="card-title">${esc(t("settings.general"))}</div>
+          <div class="field">
+            <label>${esc(t("settings.language"))}</label>
+            <select class="select" name="language">
+              ${(S.boot.languages || []).map((l) => `<option value="${esc(l.code)}" ${l.code === S.lang ? "selected" : ""}>${esc(l.native)} (${esc(l.code)})</option>`).join("")}
+            </select>
+            <div class="hint">${esc(t("settings.language_hint"))}</div>
+          </div>
+          <div class="divider"></div>
+          <div class="field">
+            <label>${esc(t("settings.root"))}</label>
+            <div class="path-box" title="${esc((S.boot.app && S.boot.app.root) || "")}">${esc((S.boot.app && S.boot.app.root) || "")}</div>
+            <div class="hint">${esc(t("settings.root_hint"))}</div>
+          </div>
+          <div class="settings-actions">
+            <button type="button" class="btn btn-sm" id="openRootBtn">${svg("folder", 14)} ${esc(t("common.open_folder"))}</button>
+            <button type="button" class="btn btn-sm" id="reloadLocales">${svg("refresh", 14)} ${esc(t("settings.reload_locales"))}</button>
           </div>
         </div>
 
