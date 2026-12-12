@@ -43,8 +43,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # Пусто — используется общий accent.
         "accent_left": "",
         "accent_right": "",
-        # Новогоднее оформление: снегопад и снежные шапки на карточках.
-        "new_year": False,
     },
     "updates": {
         # Репозиторий GitHub с релизами (приватный или публичный).

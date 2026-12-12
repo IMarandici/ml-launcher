@@ -2838,10 +2838,6 @@ function renderSettings(host) {
             </div>
             <p class="hint" style="margin-top:8px">${esc(t("settings.palette_hint"))}</p>
           </div>
-          <div class="field" style="margin-top:12px">
-            <label class="check"><input type="checkbox" id="newYearToggle" ${ui.new_year ? "checked" : ""}> ${esc(t("settings.new_year"))}</label>
-            <div class="hint">${esc(t("settings.new_year_hint"))}</div>
-          </div>
         </div>
         <div class="settings-col">
         <div class="card">
@@ -3042,19 +3038,6 @@ function renderSettings(host) {
     });
   });
   initColorPicker(host);
-  el("newYearToggle")?.addEventListener("change", async (event) => {
-    const enabled = event.target.checked;
-    S.boot.config = {
-      ...(S.boot.config || {}),
-      ui: { ...((S.boot.config && S.boot.config.ui) || {}), new_year: enabled },
-    };
-    applyTheme();
-    try {
-      await api("/api/settings", { method: "POST", body: { ui: { new_year: enabled } } });
-    } catch (err) {
-      toast("error", t("common.error"), err.message);
-    }
-  });
   el("checkUpdateBtn")?.addEventListener("click", () => checkForUpdates(true));
   el("downloadUpdateBtn")?.addEventListener("click", downloadUpdate);
   el("applyUpdateBtn")?.addEventListener("click", applyUpdate);
@@ -3732,11 +3715,6 @@ function applyTheme() {
   const accents = accentsFromUi(ui);
   applyAccentVars(derivePalette(accents.left), "left");
   applyAccentVars(derivePalette(accents.right), "right");
-  applyNewYear(!!ui.new_year);
-}
-
-function applyNewYear(enabled) {
-  document.documentElement.dataset.newYear = enabled ? "true" : "false";
 }
 
 function applyLanguage(lang, translations, languages) {

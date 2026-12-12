@@ -971,8 +971,7 @@ def _update_settings(app: App, body: dict) -> dict:
                 value = str(body["ui"][key] or "").strip()
                 if re.fullmatch(r"#[0-9a-fA-F]{6}", value):
                     app.config.patch_section("ui", {key: value.lower()})
-        if "new_year" in body["ui"]:
-            app.config.patch_section("ui", {"new_year": bool(body["ui"]["new_year"])})
+
     if "downloads" in body and isinstance(body["downloads"], dict):
         downloads = body["downloads"]
         patch = {}

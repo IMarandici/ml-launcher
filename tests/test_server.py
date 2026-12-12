@@ -276,12 +276,11 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(boot["config"]["ui"]["palette"], "ocean")
 
         status, data = self.json("POST", "/api/settings", {
-            "ui": {"palette": "custom", "accent": "#12AB34", "new_year": True},
+            "ui": {"palette": "custom", "accent": "#12AB34"},
         })
         self.assertEqual(status, 200)
         self.assertEqual(data["config"]["ui"]["palette"], "custom")
         self.assertEqual(data["config"]["ui"]["accent"], "#12ab34")
-        self.assertTrue(data["config"]["ui"]["new_year"])
 
         # Некорректный HEX не заменяет сохранённый цвет.
         self.json("POST", "/api/settings", {"ui": {"accent": "red"}})
