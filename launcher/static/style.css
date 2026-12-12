@@ -819,9 +819,10 @@ img { max-width: 100%; }
   background-size: 20px 20px;
   background-position: 0 0, 10px 10px;
 }
+.skin-editor-preview canvas { width: 100%; height: 100%; display: block; }
 .skin-editor-preview img { max-width: 170px; max-height: 230px; image-rendering: pixelated; }
 .skin-editor-fields { flex: 1; min-width: 230px; }
-.cape-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 9px; align-items: start; }
+.cape-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 9px; align-items: start; }
 .cape-option {
   display: flex;
   flex-direction: column;
@@ -837,8 +838,8 @@ img { max-width: 100%; }
 }
 .cape-option:hover { border-color: var(--border-strong); }
 .cape-option.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
-.cape-option img { width: 86px; height: 126px; object-fit: contain; image-rendering: pixelated; }
-.cape-none { width: 86px; height: 126px; display: grid; place-items: center; color: var(--muted); background: rgba(255, 255, 255, 0.04); border-radius: 8px; }
+.cape-option img { width: 120px; height: 60px; object-fit: contain; image-rendering: pixelated; }
+.cape-none { width: 120px; height: 60px; display: grid; place-items: center; color: var(--muted); background: rgba(255, 255, 255, 0.04); border-radius: 8px; }
 
 .skin-card { display: flex; flex-direction: column; gap: 12px; }
 .skin-card .card-title { margin-bottom: 0; }
@@ -1460,7 +1461,7 @@ html[data-theme="glass"] .modal-foot {
 html[data-new-year="true"] .card,
 html[data-new-year="true"] .mod-card,
 html[data-new-year="true"] .profile-card,
-html[data-new-year="true"] .segmented,
+html[data-new-year="true"] #themeSwitch,
 html[data-new-year="true"] .btn-primary,
 html[data-new-year="true"] .lang-switch,
 html[data-new-year="true"] .nav-item.active,
@@ -1470,7 +1471,7 @@ html[data-new-year="true"] .modal-head {
 html[data-new-year="true"] .card::before,
 html[data-new-year="true"] .mod-card::before,
 html[data-new-year="true"] .profile-card::before,
-html[data-new-year="true"] .segmented::before,
+html[data-new-year="true"] #themeSwitch::before,
 html[data-new-year="true"] .btn-primary::before,
 html[data-new-year="true"] .lang-switch::before,
 html[data-new-year="true"] .nav-item.active::before,
@@ -1489,7 +1490,7 @@ html[data-new-year="true"] .modal-head::before {
   background-repeat: repeat-x;
   filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.28));
 }
-html[data-new-year="true"] .segmented::before,
+html[data-new-year="true"] #themeSwitch::before,
 html[data-new-year="true"] .btn-primary::before,
 html[data-new-year="true"] .lang-switch::before,
 html[data-new-year="true"] .nav-item.active::before {
@@ -1498,7 +1499,7 @@ html[data-new-year="true"] .nav-item.active::before {
   opacity: 0.76;
   background-size: 80px 10px;
 }
-html[data-new-year="true"] .modal-head::before { left: 8px; right: 8px; top: -2px; opacity: 0.65; }
+html[data-new-year="true"] .modal-head::before { left: 8px; right: 8px; top: -1px; height: 7px; opacity: 0.34; }
 html[data-new-year="true"] .card::after,
 html[data-new-year="true"] .mod-card::after,
 html[data-new-year="true"] .profile-card::after {
@@ -1518,7 +1519,7 @@ html[data-new-year="true"] .profile-card::after {
 html[data-new-year="true"] .card::before,
 html[data-new-year="true"] .mod-card::before,
 html[data-new-year="true"] .profile-card::before,
-html[data-new-year="true"] .segmented::before,
+html[data-new-year="true"] #themeSwitch::before,
 html[data-new-year="true"] .btn-primary::before,
 html[data-new-year="true"] .lang-switch::before,
 html[data-new-year="true"] .nav-item.active::before,

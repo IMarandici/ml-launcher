@@ -2144,13 +2144,21 @@ function openSkinEditor(account) {
   if (!account || account.type !== "msa") return;
   let payload = "";
   let variant = "classic";
+  let viewer = null;
+  const skinUrl = `/api/accounts/${encodeURIComponent(account.id)}/skin?t=${Date.now()}`;
   const modal = openModal({
     title: t("accounts.skin_title"),
     wide: true,
+    onClose() {
+      try { viewer?.dispose(); } catch (err) { /* ignore */ }
+      viewer = null;
+    },
     body: `
       <div class="skin-editor">
         <div class="skin-editor-preview">
-          <img id="skinUploadPreview" src="/api/accounts/${encodeURIComponent(account.id)}/skin?t=${Date.now()}" alt="">
+          <canvas id="skinEditorCanvas"></canvas>
+          <img id="skinUploadPreview" src="${skinUrl}" alt="" hidden>
+          <div class="skin-fallback" id="skinEditorFallback" hidden>${esc(t("accounts.preview_unavailable"))}</div>
         </div>
         <div class="skin-editor-fields">
           <div class="field">
@@ -2173,7 +2181,28 @@ function openSkinEditor(account) {
   });
   const fileInput = qs("#skinFile", modal);
   const preview = qs("#skinUploadPreview", modal);
+  const canvas = qs("#skinEditorCanvas", modal);
+  const fallback = qs("#skinEditorFallback", modal);
   const button = qs("#uploadSkinBtn", modal);
+  if (typeof skinview3d !== "undefined" && window.WebGLRenderingContext) {
+    try {
+      viewer = new skinview3d.SkinViewer({
+        canvas,
+        width: 190,
+        height: 250,
+        skin: skinUrl,
+      });
+      viewer.animation = new skinview3d.IdleAnimation();
+      viewer.controls.enableZoom = false;
+    } catch (err) {
+      viewer = null;
+    }
+  }
+  if (!viewer) {
+    if (canvas) canvas.hidden = true;
+    if (preview) preview.hidden = false;
+    if (fallback) fallback.hidden = true;
+  }
   fileInput?.addEventListener("change", () => {
     const file = fileInput.files && fileInput.files[0];
     if (!file) return;
@@ -2186,6 +2215,9 @@ function openSkinEditor(account) {
     reader.onload = () => {
       payload = String(reader.result || "");
       if (preview) preview.src = payload;
+      if (viewer) {
+        try { viewer.loadSkin(payload); } catch (err) { /* ignore */ }
+      }
     };
     reader.readAsDataURL(file);
   });
