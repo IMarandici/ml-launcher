@@ -91,6 +91,23 @@ class FakeHttp:
             return self.versions[project]
         raise AssertionError(f"неожиданный URL: {url}")
 
+    def post_json(self, url, payload, headers=None, timeout=None):
+        self.json_calls.append((url, headers))
+        if url.endswith("/version_files/update"):
+            return {
+                sha: {
+                    "id": "v-new",
+                    "name": "Sodium new",
+                    "files": [{
+                        "primary": True,
+                        "filename": "sodium-new.jar",
+                        "hashes": {"sha1": "newsha"},
+                    }],
+                }
+                for sha in payload.get("hashes") or []
+            }
+        raise AssertionError(f"неожиданный POST URL: {url}")
+
     def download(self, url, dest, **kwargs):
         self.downloads.append(url)
         dest = Path(dest)
@@ -292,6 +309,49 @@ class ModrinthTest(unittest.TestCase):
 
         item = self.app.mods.list_installed(self.profile["id"])[0]
         self.assertEqual(item["name"], "Sodium")
+
+    def test_check_updates_modrinth(self):
+        mods_dir = self.app.paths.profile_dir(self.profile["id"]) / "mods"
+        old = mods_dir / "sodium-old.jar"
+        old.write_bytes(b"old")
+        self.app.profiles.save({
+            **self.app.profiles.get(self.profile["id"]),
+            "mods": [{
+                "file": "mods/" + old.name, "name": "Sodium",
+                "provider": "modrinth", "project_id": "sodium",
+                "version_id": "v-old", "kind": "mod", "sha1": "oldsha",
+            }],
+        })
+
+        result = self.app.mods.check_updates(self.profile["id"])
+        self.assertEqual(result["count"], 1)
+        update = result["updates"][0]
+        self.assertEqual(update["file"], "mods/" + old.name)
+        self.assertEqual(update["version_id"], "v-new")
+        self.assertEqual(update["filename"], "sodium-new.jar")
+
+    def test_update_replaces_old_file(self):
+        mods_dir = self.app.paths.profile_dir(self.profile["id"]) / "mods"
+        old = mods_dir / "sodium-old.jar"
+        old.write_bytes(b"old")
+        self.app.profiles.save({
+            **self.app.profiles.get(self.profile["id"]),
+            "mods": [{
+                "file": "mods/" + old.name, "name": "Sodium old",
+                "provider": "modrinth", "project_id": "sodium",
+                "version_id": "v-old", "kind": "mod", "sha1": "oldsha",
+            }],
+        })
+
+        result = self.app.mods.update(self.profile["id"], "mods/" + old.name)
+        self.assertTrue(result["file"].endswith("mods/sodium.jar"))
+        self.assertFalse(old.exists())
+        files = sorted(path.name for path in mods_dir.iterdir())
+        self.assertEqual(files, ["dep.jar", "sodium.jar"])
+        entries = self.app.profiles.get(self.profile["id"])["mods"]
+        self.assertEqual(sorted(Path(entry["file"]).name for entry in entries), [
+            "dep.jar", "sodium.jar",
+        ])
 
     def test_remove_outside_profile_rejected(self):
         with self.assertRaises(Exception):

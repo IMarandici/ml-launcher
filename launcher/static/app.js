@@ -40,6 +40,9 @@ const S = {
     offset: 0,
     installed: [],
     icons: {},
+    updates: {},
+    updatesChecked: false,
+    updatesLoading: false,
     loading: false,
   },
   backupProfileId: null,
@@ -450,6 +453,7 @@ async function pollTasks() {
         handled: old ? old.handled : false,
         clientName: old ? old.clientName : "",
         clientIcon: old ? old.clientIcon : "",
+        clientFile: old ? old.clientFile : "",
       };
       S.tasks.set(task.id, merged);
       if (fresh.status !== "running" && fresh.status !== "queued") {
@@ -521,6 +525,7 @@ function openTaskLog(taskId) {
         handled: old ? old.handled : false,
         clientName: old ? old.clientName : "",
         clientIcon: old ? old.clientIcon : "",
+        clientFile: old ? old.clientFile : "",
       };
       S.tasks.set(taskId, merged);
       if (fresh.status !== "running" && fresh.status !== "queued") {
@@ -553,8 +558,14 @@ function handleTaskFinished(task) {
   if (task.status === "error") {
     toast("error", t("toast.task_error", { title: task.title }), task.error || "");
     checkNetworkHint();
+    if (task.kind === "mods-update" && S.view === "mods" && S.mods.provider === "local") {
+      checkModUpdates(true);
+    }
   } else if (task.status === "cancelled") {
     toast("info", t("tasks.cancelled"), task.title);
+    if (task.kind === "mods-update" && S.view === "mods" && S.mods.provider === "local") {
+      checkModUpdates(true);
+    }
   } else if (task.status === "done") {
     if (task.kind === "export" && task.result && task.result.filename) {
       const file = encodeURIComponent(task.result.filename);
@@ -567,6 +578,16 @@ function handleTaskFinished(task) {
       const pack = (result.pack && result.pack.title) || result.profile_name || task.clientName || "";
       const icon = (result.pack && result.pack.icon) || result.icon || task.clientIcon || "";
       toast("success", t("backups.imported"), pack, "", icon);
+    } else if (task.kind === "mods-update") {
+      toast("success", t("mods.updated_done"), task.clientName || "", "",
+        task.clientIcon || "");
+      if (task.clientFile && S.mods.updates) {
+        delete S.mods.updates[task.clientFile];
+      } else {
+        S.mods.updates = {};
+      }
+      S.mods.updatesChecked = false;
+      if (S.view === "mods" && S.mods.provider === "local") checkModUpdates(true);
     } else if (String(task.kind || "").startsWith("mods-")) {
       toast("success", t("mods.installed_done"), task.clientName || "", "",
         task.clientIcon || "");
@@ -1332,8 +1353,14 @@ function renderMods(host) {
       updateModsToolbar();
       S.mods.hits = [];
       S.mods.total = 0;
-      if (S.mods.provider === "local") paintModResults();
-      else doSearch(true);
+      if (S.mods.provider === "local") {
+        paintModResults();
+        if (S.mods.profileId && !S.mods.updatesChecked && !S.mods.updatesLoading) {
+          checkModUpdates(true);
+        }
+      } else {
+        doSearch(true);
+      }
     });
   });
   el("kindSeg") && qsa("button", el("kindSeg")).forEach((btn) => {
@@ -1349,7 +1376,11 @@ function renderMods(host) {
   });
   el("modsProfile")?.addEventListener("change", (event) => {
     S.mods.profileId = event.target.value;
+    S.mods.updates = {};
+    S.mods.updatesChecked = false;
+    S.mods.updatesLoading = false;
     loadInstalled(S.mods.profileId);
+    if (S.mods.provider === "local" && S.mods.profileId) checkModUpdates(true);
   });
   el("modsSearchBtn")?.addEventListener("click", () => doSearch(true));
   el("modsQuery")?.addEventListener("keydown", (event) => {
@@ -1369,6 +1400,9 @@ function renderMods(host) {
     // популярные проекты, как только открыта вкладка.
     if (S.mods.provider !== "local" && !S.mods.hits.length && !S.mods.loading) {
       doSearch(true);
+    }
+    if (S.mods.provider === "local" && !S.mods.updatesChecked && !S.mods.updatesLoading) {
+      checkModUpdates(true);
     }
   }
 }
@@ -1406,6 +1440,8 @@ function renderLocalResults() {
     (key) => MOD_FOLDER_KIND[key] === S.mods.kind
   ) || "mods";
   const query = String(S.mods.query || "").trim().toLowerCase();
+  const updates = S.mods.updates || {};
+  const updateCount = Object.keys(updates).length;
   const items = (S.mods.installed || []).filter((item) => {
     if (item.folder !== folder) return false;
     if (!query) return true;
@@ -1413,14 +1449,30 @@ function renderLocalResults() {
       .toLowerCase()
       .includes(query);
   });
+  const toolbar = `
+    <div class="local-toolbar">
+      <button class="btn btn-sm" type="button" data-check-updates ${S.mods.updatesLoading ? "disabled" : ""}>
+        ${svg("refresh", 14)} ${esc(t("mods.check_updates"))}
+      </button>
+      ${S.mods.updatesLoading ? `<span class="spin"></span>` : ""}
+      ${S.mods.updatesChecked && !S.mods.updatesLoading
+        ? (updateCount
+          ? `<span class="badge amber">${esc(t("mods.updates_count", { count: updateCount }))}</span>`
+          : `<span class="tiny muted">${esc(t("mods.up_to_date"))}</span>`)
+        : ""}
+      ${updateCount ? `<button class="btn btn-sm btn-primary" type="button" data-update-all>
+        ${svg("download", 14)} ${esc(t("mods.update_all", { count: updateCount }))}
+      </button>` : ""}
+    </div>`;
   if (!items.length) {
-    return `<div class="empty" style="padding:28px"><div class="empty-icon">${svg("package", 30)}</div><p>${esc(query ? t("mods.no_results") : t("mods.local_empty"))}</p></div>`;
+    return `${toolbar}<div class="empty" style="padding:28px"><div class="empty-icon">${svg("package", 30)}</div><p>${esc(query ? t("mods.no_results") : t("mods.local_empty"))}</p></div>`;
   }
-  return `<div class="result-list">${items.map((item) => {
+  return `${toolbar}<div class="result-list">${items.map((item) => {
     const key = item.provider && item.project_id
       ? `${item.provider}:${item.project_id}`
       : "";
     const icon = key ? S.mods.icons[key] || "" : "";
+    const update = updates[item.file];
     const providerLabel = item.provider === "modrinth"
       ? "Modrinth"
       : item.provider === "curseforge" ? "CurseForge" : t("mods.source.local");
@@ -1428,7 +1480,8 @@ function renderLocalResults() {
       <div class="mod-card" ${key ? `data-open-local="${esc(key)}"` : ""}>
         <div class="mod-icon">${icon ? `<img src="${esc(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : svg("package", 22)}</div>
         <div class="mod-body">
-          <div class="mod-title">${esc(item.name)} <span class="badge">${esc(providerLabel)}</span></div>
+          <div class="mod-title">${esc(item.name)} <span class="badge">${esc(providerLabel)}</span>
+            ${update ? `<span class="badge amber">${esc(t("mods.update_badge"))}</span>` : ""}</div>
           <div class="mod-desc">${esc(item.filename)}</div>
           <div class="mod-tags">
             <span>${esc(fmtSize(item.size))}</span>
@@ -1437,6 +1490,7 @@ function renderLocalResults() {
           <div class="mod-foot">
             <span class="tiny muted">${esc(item.folder)}</span>
             <div class="mod-foot-actions">
+              ${update ? `<button class="btn btn-sm btn-primary" data-update-mod="${esc(item.file)}" data-name="${esc(item.name)}" data-icon="${esc(icon)}">${svg("download", 14)} ${esc(t("mods.update"))}</button>` : ""}
               ${key ? `<button class="btn btn-sm" data-local-details="${esc(key)}">${svg("info", 14)} ${esc(t("mods.details"))}</button>` : ""}
               <button class="btn btn-sm btn-danger" data-remove-mod="${esc(item.file)}" data-name="${esc(item.name)}">${esc(t("mods.remove"))}</button>
             </div>
@@ -1544,8 +1598,90 @@ function bindModActions(root) {
       openLocal(btn.dataset.localDetails);
     });
   });
+  qsa("[data-check-updates]", root).forEach((btn) => {
+    btn.addEventListener("click", () => checkModUpdates(false));
+  });
+  qsa("[data-update-all]", root).forEach((btn) => {
+    btn.addEventListener("click", () => updateAllMods());
+  });
+  qsa("[data-update-mod]", root).forEach((btn) => {
+    btn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      updateOneMod(btn);
+    });
+  });
 
   bindRemoveMods(root, S.mods.profileId);
+}
+
+async function checkModUpdates(silent = false) {
+  const profile = currentModsProfile();
+  if (!profile || S.mods.updatesLoading) return;
+  S.mods.updatesLoading = true;
+  if (S.mods.provider === "local") paintModResults();
+  try {
+    const data = await api(`/api/profiles/${profile.id}/mods/updates`);
+    if (S.mods.profileId !== profile.id) return;
+    S.mods.updates = {};
+    (data.updates || []).forEach((update) => {
+      if (update.file) S.mods.updates[update.file] = update;
+    });
+    S.mods.updatesChecked = true;
+    if (!silent) {
+      const count = Object.keys(S.mods.updates).length;
+      if (count) toast("info", t("mods.updates_count", { count }));
+      else toast("success", t("mods.up_to_date"));
+    }
+  } catch (err) {
+    if (!silent) toast("error", t("common.error"), err.message);
+  } finally {
+    S.mods.updatesLoading = false;
+    if (S.mods.profileId === profile.id && S.mods.provider === "local") {
+      paintModResults();
+    }
+  }
+}
+
+async function updateOneMod(btn) {
+  const profile = currentModsProfile();
+  if (!profile) return;
+  btn.disabled = true;
+  try {
+    const data = await api(`/api/profiles/${profile.id}/mods/update`, {
+      method: "POST",
+      body: { file: btn.dataset.updateMod, name: btn.dataset.name },
+    });
+    trackTask({
+      ...data.task,
+      clientName: btn.dataset.name || "",
+      clientIcon: btn.dataset.icon || "",
+      clientFile: btn.dataset.updateMod,
+    });
+    toast("success", t("mods.update_started"), btn.dataset.name || "", "",
+      btn.dataset.icon || "");
+  } catch (err) {
+    toast("error", t("common.error"), err.message);
+    btn.disabled = false;
+  }
+}
+
+async function updateAllMods() {
+  const profile = currentModsProfile();
+  if (!profile) return;
+  const count = Object.keys(S.mods.updates || {}).length;
+  try {
+    const data = await api(`/api/profiles/${profile.id}/mods/update-all`, {
+      method: "POST",
+      body: {},
+    });
+    trackTask({
+      ...data.task,
+      clientName: t("mods.updates_count", { count }),
+    });
+    toast("success", t("mods.update_started"), t("mods.updates_count", { count }));
+  } catch (err) {
+    toast("error", t("common.error"), err.message);
+  }
 }
 
 function bindRemoveMods(root, profileId) {
@@ -1567,6 +1703,7 @@ function bindRemoveMods(root, profileId) {
             method: "DELETE",
             body: { file: btn.dataset.removeMod },
           });
+          if (S.mods.updates) delete S.mods.updates[btn.dataset.removeMod];
           toast("success", t("mods.removed"), btn.dataset.name || "", "",
             (key && S.mods.icons[key]) || "");
           loadInstalled(profileId);

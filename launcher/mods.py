@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from .tasks import TaskSlice
 from .util import now_iso, read_json, safe_filename, sha1_file, write_json
 
 MODRINTH_API = "https://api.modrinth.com/v2"
@@ -706,6 +707,225 @@ class ModService:
                 pass
 
         return {key: cached[key] for key in wanted if cached.get(key)}
+
+    def check_updates(self, profile_id: str) -> dict[str, Any]:
+        """Ищет обновления установленных модов, ресурспаков и шейдеров."""
+        profile = self.app.profiles.get(profile_id)
+        context = self._context(profile)
+        entries: list[dict[str, Any]] = []
+        for item in profile.get("mods") or []:
+            if not isinstance(item, dict) or not item.get("file"):
+                continue
+            provider = str(item.get("provider") or "").lower()
+            project = str(item.get("project_id") or "").strip()
+            if provider not in ("modrinth", "curseforge") or not project:
+                continue
+            try:
+                path = self.resolve_file(profile_id, item["file"])
+            except Exception:  # noqa: BLE001
+                continue
+            if not path.is_file():
+                continue
+            sha1 = str(item.get("sha1") or "").strip().lower() or sha1_file(path)
+            if not sha1:
+                continue
+            entries.append({
+                "item": item,
+                "provider": provider,
+                "project": project,
+                "kind": normalize_type(item.get("kind") or "mod"),
+                "sha1": sha1,
+            })
+
+        updates: list[dict[str, Any]] = []
+        errors = 0
+        modrinth = [entry for entry in entries if entry["provider"] == "modrinth"]
+        curseforge = [entry for entry in entries if entry["provider"] == "curseforge"]
+        if modrinth:
+            try:
+                updates.extend(self._check_modrinth_updates(modrinth, context))
+            except Exception:  # noqa: BLE001
+                errors += 1
+        if curseforge:
+            try:
+                updates.extend(self._check_curseforge_updates(curseforge, context))
+            except Exception:  # noqa: BLE001
+                errors += 1
+        updates.sort(key=lambda entry: str(entry.get("name") or "").lower())
+        return {"updates": updates, "count": len(updates), "errors": errors}
+
+    def _check_modrinth_updates(self, entries: list[dict], context: dict) -> list[dict]:
+        result: list[dict] = []
+        groups: dict[str, list[dict]] = {"mod": [], "other": []}
+        for entry in entries:
+            groups["mod" if entry["kind"] == "mod" else "other"].append(entry)
+        for group, group_entries in groups.items():
+            if not group_entries:
+                continue
+            for chunk in _chunks([entry["sha1"] for entry in group_entries], 100):
+                payload: dict[str, Any] = {"hashes": chunk, "algorithm": "sha1"}
+                if context["mc"]:
+                    payload["game_versions"] = [context["mc"]]
+                if group == "mod" and context["loader"] not in ("", "vanilla"):
+                    payload["loaders"] = [context["loader"]]
+                try:
+                    data = self.app.http.post_json(
+                        f"{MODRINTH_API}/version_files/update", payload
+                    )
+                except Exception:  # noqa: BLE001
+                    continue
+                if not isinstance(data, dict):
+                    continue
+                by_hash = {entry["sha1"]: entry for entry in group_entries}
+                for sha, version in data.items():
+                    entry = by_hash.get(str(sha).lower())
+                    if not entry or not isinstance(version, dict):
+                        continue
+                    files = [f for f in version.get("files") or [] if isinstance(f, dict)]
+                    if not files:
+                        continue
+                    if any(
+                        str((f.get("hashes") or {}).get("sha1") or "").lower() == entry["sha1"]
+                        for f in files
+                    ):
+                        continue
+                    primary = next((f for f in files if f.get("primary")), files[0])
+                    item = entry["item"]
+                    result.append({
+                        "file": item["file"],
+                        "name": item.get("name") or entry["project"],
+                        "provider": "modrinth",
+                        "project_id": entry["project"],
+                        "kind": entry["kind"],
+                        "installed_version": str(item.get("version_id") or ""),
+                        "version_id": str(version.get("id") or ""),
+                        "version_name": str(
+                            version.get("name") or version.get("version_number") or ""
+                        ),
+                        "filename": str(primary.get("filename") or ""),
+                    })
+        return result
+
+    def _check_curseforge_updates(self, entries: list[dict], context: dict) -> list[dict]:
+        ids: list[int] = []
+        for entry in entries:
+            try:
+                ids.append(int(entry["project"]))
+            except (TypeError, ValueError):
+                continue
+        if not ids:
+            return []
+        found: dict[str, dict] = {}
+        for chunk in _chunks(ids, 50):
+            try:
+                data = self.app.http.post_json(
+                    f"{CURSEFORGE_API}/mods",
+                    {"modIds": chunk},
+                    headers=self._cf_headers(),
+                )
+            except Exception:  # noqa: BLE001
+                continue
+            for mod in (data or {}).get("data") or []:
+                if isinstance(mod, dict) and mod.get("id") is not None:
+                    found[str(mod["id"])] = mod
+        result: list[dict] = []
+        for entry in entries:
+            mod = found.get(entry["project"])
+            if not mod:
+                continue
+            candidates = []
+            for index in mod.get("latestFilesIndexes") or []:
+                if not isinstance(index, dict):
+                    continue
+                if context["mc"] and str(index.get("gameVersion") or "") != context["mc"]:
+                    continue
+                loader = str(index.get("modLoader") or "").lower()
+                if (
+                    entry["kind"] == "mod"
+                    and context["loader"] not in ("", "vanilla")
+                    and loader != context["loader"]
+                ):
+                    continue
+                candidates.append(index)
+            if not candidates:
+                continue
+            chosen = candidates[0]
+            latest_file = str(chosen.get("fileId") or "")
+            if not latest_file:
+                continue
+            item = entry["item"]
+            if str(item.get("version_id") or "") == latest_file:
+                continue
+            result.append({
+                "file": item["file"],
+                "name": item.get("name") or entry["project"],
+                "provider": "curseforge",
+                "project_id": entry["project"],
+                "kind": entry["kind"],
+                "installed_version": str(item.get("version_id") or ""),
+                "version_id": latest_file,
+                "version_name": str(chosen.get("filename") or ""),
+                "filename": str(chosen.get("filename") or ""),
+            })
+        return result
+
+    def update(self, profile_id: str, relative_file: str, task: Any = None) -> dict[str, Any]:
+        """Обновляет один установленный файл до последней совместимой версии."""
+        profile = self.app.profiles.get(profile_id)
+        item = next(
+            (entry for entry in profile.get("mods") or []
+             if isinstance(entry, dict) and entry.get("file") == relative_file),
+            None,
+        )
+        if not item:
+            raise ModError("Файл не найден в профиле")
+        provider = str(item.get("provider") or "").lower()
+        project = str(item.get("project_id") or "").strip()
+        if provider not in ("modrinth", "curseforge") or not project:
+            raise ModError("Для этого файла нет источника обновлений")
+        kind = normalize_type(item.get("kind") or "mod")
+        if task:
+            task.progress(1, stage="mods.update", detail=item.get("name") or relative_file)
+        entry = self.install(profile_id, provider, project, kind=kind, task=task)
+        new_file = str(entry.get("file") or "")
+        if new_file and new_file != relative_file:
+            old_path = self.resolve_file(profile_id, relative_file)
+            current = self.app.profiles.get(profile_id)
+            current["mods"] = [
+                mod for mod in current.get("mods") or []
+                if not isinstance(mod, dict) or mod.get("file") != relative_file
+            ]
+            self.app.profiles.save(current)
+            try:
+                old_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return {
+            "file": new_file,
+            "name": entry.get("name") or item.get("name") or "",
+            "version_id": entry.get("version_id") or "",
+        }
+
+    def update_all(self, profile_id: str, task: Any = None) -> dict[str, Any]:
+        updates = self.check_updates(profile_id)["updates"]
+        total = len(updates)
+        if task:
+            task.progress(1, stage="mods.updates", detail=str(total))
+        done = 0
+        for index, update in enumerate(updates, start=1):
+            if task:
+                task.check_cancelled()
+            start = 1 + 98 * (index - 1) / max(total, 1)
+            end = 1 + 98 * index / max(total, 1)
+            try:
+                self.update(profile_id, update["file"], TaskSlice(task, start, end) if task else None)
+                done += 1
+            except Exception as exc:  # noqa: BLE001
+                if task:
+                    task.log(f"{update.get('name') or update['file']}: {exc}")
+        if task:
+            task.progress(100, stage="mods.done", detail=str(done))
+        return {"updated": done, "total": total}
 
     def remove(self, profile_id: str, relative_file: str) -> None:
         profile = self.app.profiles.get(profile_id)

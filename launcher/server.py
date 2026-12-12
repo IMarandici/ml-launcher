@@ -411,6 +411,42 @@ def dispatch(h: "BaseHTTPRequestHandler", state: ServerState, method: str,
                                           version_id=version_id, kind=kind, task=t),
             )
             return {"task": task.to_dict()}
+        if action == "mods" and len(parts) >= 4 and parts[3] == "updates" and method == "GET":
+            try:
+                return app.mods.check_updates(profile_id)
+            except Exception as exc:  # noqa: BLE001
+                raise ApiError(f"Не удалось проверить обновления: {exc}", 502) from exc
+        if action == "mods" and len(parts) >= 4 and parts[3] == "update" and method == "POST":
+            relative = str(body.get("file") or "")
+            if not relative:
+                raise ApiError("Не указан файл")
+            active = app.tasks.find_active(
+                "mods-update", lambda task: task.meta.get("file") == relative
+            )
+            if active is not None:
+                return {"task": active.to_dict()}
+            name = str(body.get("name") or relative)
+            task = app.tasks.submit(
+                "mods-update",
+                f"Обновление: {name}",
+                lambda t: app.mods.update(profile_id, relative, task=t),
+                meta={"profile_id": profile_id, "file": relative},
+            )
+            return {"task": task.to_dict()}
+        if action == "mods" and len(parts) >= 4 and parts[3] == "update-all" and method == "POST":
+            active = app.tasks.find_active(
+                "mods-update", lambda task: task.meta.get("profile_id") == profile_id
+                and task.meta.get("all")
+            )
+            if active is not None:
+                return {"task": active.to_dict()}
+            task = app.tasks.submit(
+                "mods-update",
+                "Обновление файлов профиля",
+                lambda t: app.mods.update_all(profile_id, task=t),
+                meta={"profile_id": profile_id, "all": True},
+            )
+            return {"task": task.to_dict()}
         if action == "export" and method == "POST":
             include_saves = bool(body.get("include_saves"))
             filename = body.get("filename")
