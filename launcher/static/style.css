@@ -806,9 +806,9 @@ img { max-width: 100%; }
 .skin-actions .btn { flex: 1; }
 .skin-editor { display: flex; gap: 18px; flex-wrap: wrap; }
 .skin-editor-preview {
-  width: 220px;
-  height: 300px;
-  flex: 0 0 220px;
+  width: 240px;
+  height: 450px;
+  flex: 0 0 240px;
   position: relative;
   display: grid;
   place-items: center;
@@ -836,14 +836,33 @@ img { max-width: 100%; }
 }
 .cape-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 9px; align-items: start; }
 .skin-editor .cape-list {
-  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
-  gap: 6px;
-  width: min(100%, 304px);
-  max-height: 300px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+  width: 100%;
+  max-height: 260px;
   overflow-y: auto;
-  padding-right: 2px;
+  padding-right: 3px;
 }
-.skin-editor .cape-option { padding: 4px; gap: 0; font-size: 10.5px; border-radius: 8px; }
+.skin-editor .cape-option { padding: 4px; gap: 0; font-size: 10.5px; border-radius: 8px; position: relative; }
+.skin-editor .cape-option::after {
+  content: attr(data-name);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%);
+  padding: 4px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: #0b1118;
+  color: var(--text);
+  font-size: 11px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+  z-index: 12;
+}
+.skin-editor .cape-option:hover::after { opacity: 1; }
 .cape-thumb {
   display: block;
   width: 100%;

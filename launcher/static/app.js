@@ -2199,8 +2199,8 @@ function openSkinEditor(account) {
     try {
       viewer = new skinview3d.SkinViewer({
         canvas,
-        width: 220,
-        height: 280,
+        width: 240,
+        height: 450,
         skin: skinUrl,
       });
       viewer.animation = new skinview3d.IdleAnimation();
@@ -2230,14 +2230,15 @@ function openSkinEditor(account) {
     capeSelection = active ? active.id : "";
     capeBox.innerHTML = `
       <button type="button" class="cape-option ${active ? "" : "active"}" data-cape-id=""
-        title="${esc(t("accounts.cape_none"))}" aria-label="${esc(t("accounts.cape_none"))}">
+        data-name="${esc(t("accounts.cape_none"))}" title="${esc(t("accounts.cape_none"))}"
+        aria-label="${esc(t("accounts.cape_none"))}">
         <span class="cape-thumb none">${svg("x", 16)}<span>${esc(t("accounts.cape_none"))}</span></span>
       </button>
       ${capes.map((cape) => {
         const name = cape.alias || cape.id;
         return `
           <button type="button" class="cape-option ${cape.active ? "active" : ""}" data-cape-id="${esc(cape.id)}"
-            title="${esc(name)}" aria-label="${esc(name)}">
+            data-name="${esc(name)}" title="${esc(name)}" aria-label="${esc(name)}">
             ${cape.url
               ? `<span class="cape-thumb" style="background-image:url('${esc(cape.url)}')"></span>`
               : `<span class="cape-thumb none">${svg("x", 16)}</span>`}
