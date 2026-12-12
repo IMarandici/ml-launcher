@@ -43,6 +43,11 @@ MODRINTH_CDN = re.compile(r"^https?://cdn\.modrinth\.com/data/([^/]+)/versions/(
 MODRINTH_API = "https://api.modrinth.com/v2"
 MODRINTH_HOSTS = {"modrinth.com", "www.modrinth.com"}
 
+# CurseForge-сборка: zip с manifest.json, списком файлов и папкой overrides.
+CURSEFORGE_API = "https://api.curseforge.com/v1"
+CF_MANIFEST = "manifest.json"
+CF_LOADERS = {"forge": "forge", "fabric": "fabric", "neoforge": "neoforge", "quilt": "quilt"}
+
 
 class ArchiveError(RuntimeError):
     pass
@@ -341,6 +346,162 @@ class ArchiveService:
             "format": "mrpack",
         }
 
+    # ---------------------------------------------------- curseforge modpacks
+    def is_curseforge_pack(self, archive: Path) -> bool:
+        try:
+            with zipfile.ZipFile(archive) as zf:
+                return CF_MANIFEST in set(zf.namelist())
+        except (zipfile.BadZipFile, OSError):
+            return False
+
+    def curseforge_pack_file(self, project_id: str, file_id: str | None = None) -> dict:
+        """Файл сборки CurseForge: конкретный или самый свежий."""
+        headers = self.app.mods._cf_headers()
+        if file_id:
+            data = self.app.http.get_json(
+                f"{CURSEFORGE_API}/mods/{project_id}/files/{file_id}", headers=headers
+            )
+            item = (data or {}).get("data")
+        else:
+            data = self.app.http.get_json(
+                f"{CURSEFORGE_API}/mods/{project_id}/files?pageSize=50", headers=headers
+            )
+            files = [f for f in (data or {}).get("data") or [] if isinstance(f, dict)]
+            files.sort(key=lambda f: str(f.get("fileDate") or ""), reverse=True)
+            item = files[0] if files else None
+        if not isinstance(item, dict):
+            raise ArchiveError("Не удалось найти файл сборки CurseForge")
+        return item
+
+    @staticmethod
+    def _cf_sha1(info: dict) -> str | None:
+        for entry in info.get("hashes") or []:
+            if isinstance(entry, dict) and str(entry.get("algo")) == "1":
+                value = str(entry.get("value") or "").strip().lower()
+                if value:
+                    return value
+        return None
+
+    def import_curseforge(self, archive: Path, *, name: str | None = None, task: Any = None) -> dict:
+        """Импортирует сборку CurseForge (manifest.json) в новый профиль."""
+        try:
+            with zipfile.ZipFile(archive) as zf:
+                manifest = read_json_from_zip(zf, CF_MANIFEST)
+        except (zipfile.BadZipFile, OSError) as exc:
+            raise ArchiveError(f"Не удалось прочитать сборку: {exc}") from exc
+        if not isinstance(manifest, dict):
+            raise ArchiveError("В архиве нет manifest.json CurseForge")
+
+        minecraft = manifest.get("minecraft") or {}
+        mc_version = str(minecraft.get("version") or "").strip()
+        if not mc_version:
+            raise ArchiveError("В сборке не указана версия Minecraft")
+        loaders = [item for item in minecraft.get("modLoaders") or [] if isinstance(item, dict)]
+        primary = next((item for item in loaders if item.get("primary")),
+                       loaders[0] if loaders else {})
+        loader_id = str(primary.get("id") or "")
+        key, _, loader_version = loader_id.partition("-")
+        if key == "quilt":
+            raise ArchiveError("Сборки на Quilt не поддерживаются: нужен Fabric, Forge или NeoForge")
+        loader = CF_LOADERS.get(key, "vanilla")
+
+        payload = {
+            "name": name or manifest.get("name") or "Сборка CurseForge",
+            "mc_version": mc_version,
+            "loader": loader,
+            "loader_version": loader_version if loader != "vanilla" else "",
+            "memory": {},
+            "window": {},
+            "notes": str(manifest.get("version") or ""),
+        }
+        if task:
+            task.progress(5, stage="import.profile")
+        profile = self.app.profiles.create(payload)
+        directory = self.paths.profile_dir(profile["id"])
+        guard = task.check_cancelled if task else None
+        try:
+            if task:
+                task.progress(10, stage="import.overrides")
+            overrides = str(manifest.get("overrides") or "overrides")
+            self._extract_zip_folder(archive, overrides, directory, guard=guard)
+
+            items = [
+                item for item in manifest.get("files") or []
+                if isinstance(item, dict) and item.get("projectID")
+            ]
+            total = len(items)
+            entries: list[dict] = []
+            mods_dir = directory / "mods"
+            mods_dir.mkdir(parents=True, exist_ok=True)
+            for position, item in enumerate(items, start=1):
+                if guard:
+                    guard()
+                if task:
+                    task.progress(
+                        10 + 80 * (position - 1) / max(total, 1),
+                        stage="import.download",
+                        detail=str(item.get("projectID")),
+                    )
+                info = self.curseforge_pack_file(
+                    str(item["projectID"]), str(item.get("fileID") or "") or None
+                )
+                url = info.get("downloadUrl")
+                if not url:
+                    raise ArchiveError(
+                        "CurseForge запретил стороннее скачивание "
+                        f"{info.get('fileName') or item.get('projectID')}: "
+                        "автор отключил прямые загрузки"
+                    )
+                filename = safe_filename(
+                    info.get("fileName") or f"{item['projectID']}.jar"
+                )
+                dest = self.paths.ensure(mods_dir / filename)
+                sha1 = self._cf_sha1(info)
+                self.app.http.download(
+                    url, dest,
+                    sha1=sha1,
+                    size=info.get("fileLength"),
+                    guard=guard,
+                )
+                entries.append({
+                    "provider": "curseforge",
+                    "project_id": str(item["projectID"]),
+                    "version_id": str(info.get("id") or item.get("fileID") or ""),
+                    "name": Path(filename).stem,
+                    "file": self.paths.relative(dest),
+                    "folder": "mods",
+                    "kind": "mod",
+                    "sha1": sha1 or "",
+                    "installed_at": now_iso(),
+                })
+
+            current = self.app.profiles.get(profile["id"])
+            known = {entry["file"] for entry in entries}
+            existing = [
+                mod for mod in current.get("mods") or []
+                if isinstance(mod, dict) and mod.get("file") not in known
+            ]
+            current["mods"] = existing + entries
+            current["source_archive"] = archive.name
+            current["pack_format"] = "curseforge"
+            self.app.profiles.save(current)
+            profile = current
+        except TaskCancelled:
+            self.app.profiles.delete(profile["id"], keep_files=False)
+            raise
+        except Exception:
+            self.app.profiles.delete(profile["id"])
+            raise
+
+        if task:
+            task.progress(100, stage="import.done", detail=profile["id"])
+        return {
+            "profile": profile,
+            "files": total,
+            "needs_install": True,
+            "format": "curseforge",
+        }
+
     @staticmethod
     def _mrpack_client_file(item: dict) -> bool:
         env = item.get("env") or {}
@@ -385,27 +546,34 @@ class ArchiveService:
 
     def _extract_mrpack_overrides(self, archive: Path, directory: Path, guard=None) -> int:
         """Копирует overrides/ и client-overrides/ в папку профиля без префикса."""
+        return sum(
+            self._extract_zip_folder(archive, prefix, directory, guard=guard)
+            for prefix in MRPACK_OVERRIDES
+        )
+
+    def _extract_zip_folder(
+        self, archive: Path, folder: str, directory: Path, guard=None
+    ) -> int:
         count = 0
+        prefix = str(folder or "").strip("/") + "/"
         with zipfile.ZipFile(archive) as zf:
-            for prefix in MRPACK_OVERRIDES:
-                head = prefix + "/"
-                for info in zf.infolist():
-                    if guard:
-                        guard()
-                    name = info.filename.replace("\\", "/")
-                    if info.is_dir() or not name.startswith(head):
-                        continue
-                    relative = name[len(head):]
-                    parts = [part for part in relative.split("/") if part not in ("", ".")]
-                    if not parts or ".." in parts or ":" in parts[0]:
-                        raise UnsafeArchiveError(f"Небезопасный путь в архиве: {name}")
-                    dest = self.paths.ensure(directory.joinpath(*parts))
-                    if directory not in dest.parents:
-                        raise UnsafeArchiveError(f"Небезопасный путь в архиве: {name}")
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    with zf.open(info) as src, open(dest, "wb") as dst:
-                        shutil.copyfileobj(src, dst, 1024 * 256)
-                    count += 1
+            for info in zf.infolist():
+                if guard:
+                    guard()
+                name = info.filename.replace("\\", "/")
+                if info.is_dir() or not name.startswith(prefix):
+                    continue
+                relative = name[len(prefix):]
+                parts = [part for part in relative.split("/") if part not in ("", ".")]
+                if not parts or ".." in parts or ":" in parts[0]:
+                    raise UnsafeArchiveError(f"Небезопасный путь в архиве: {name}")
+                dest = self.paths.ensure(directory.joinpath(*parts))
+                if directory not in dest.parents:
+                    raise UnsafeArchiveError(f"Небезопасный путь в архиве: {name}")
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(info) as src, open(dest, "wb") as dst:
+                    shutil.copyfileobj(src, dst, 1024 * 256)
+                count += 1
         return count
 
     # --------------------------------------------------- modrinth pack search

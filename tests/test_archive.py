@@ -288,5 +288,84 @@ class ArchiveTest(unittest.TestCase):
             self.app.archive.modrinth_pack_url("sodium")
 
 
+class CurseForgePackTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.app = App(self.root)
+        self.addCleanup(self.tmp.cleanup)
+        self.app.config.set("curseforge_api_key", "key")
+
+        class FakeCF:
+            def __init__(self):
+                self.downloads = []
+
+            @staticmethod
+            def get_json(url, headers=None, timeout=None):
+                assert "/mods/10/files/20" in url, url
+                return {"data": {
+                    "id": 20,
+                    "fileName": "a.jar",
+                    "downloadUrl": "https://cdn.example/a.jar",
+                    "fileLength": 3,
+                    "hashes": [{"algo": 1, "value": "abc"}],
+                }}
+
+            def download(self, url, dest, **kwargs):
+                self.downloads.append(url)
+                dest = Path(dest)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(b"JAR")
+                return dest
+
+        self.app.http = FakeCF()
+
+    def test_import_curseforge_pack(self):
+        archive = self.root / "pack.zip"
+        manifest = {
+            "minecraft": {
+                "version": "1.20.1",
+                "modLoaders": [{"id": "fabric-0.15.11", "primary": True}],
+            },
+            "manifestType": "minecraftModpack",
+            "manifestVersion": 1,
+            "name": "CF Pack",
+            "version": "1.0",
+            "author": "me",
+            "files": [{"projectID": 10, "fileID": 20, "required": True}],
+            "overrides": "overrides",
+        }
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("manifest.json", json.dumps(manifest))
+            zf.writestr("overrides/config/x.txt", "x")
+
+        result = self.app.archive.import_curseforge(archive)
+        profile = result["profile"]
+        self.assertEqual(result["format"], "curseforge")
+        self.assertEqual(profile["mc_version"], "1.20.1")
+        self.assertEqual(profile["loader"], "fabric")
+        self.assertEqual(profile["loader_version"], "0.15.11")
+        directory = self.app.paths.profile_dir(profile["id"])
+        self.assertTrue((directory / "mods" / "a.jar").is_file())
+        self.assertTrue((directory / "config" / "x.txt").is_file())
+        mods = self.app.profiles.get(profile["id"])["mods"]
+        self.assertEqual(mods[0]["provider"], "curseforge")
+        self.assertEqual(mods[0]["project_id"], "10")
+
+    def test_curseforge_pack_requires_download_url(self):
+        archive = self.root / "pack.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("manifest.json", json.dumps({
+                "minecraft": {"version": "1.20.1", "modLoaders": []},
+                "files": [{"projectID": 10, "fileID": 20}],
+            }))
+        self.app.http.get_json = lambda url, **kwargs: {"data": {
+            "id": 20, "fileName": "a.jar", "downloadUrl": None,
+        }}
+        with self.assertRaises(ArchiveError):
+            self.app.archive.import_curseforge(archive)
+        self.assertEqual(self.app.profiles.list(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

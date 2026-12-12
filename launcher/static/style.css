@@ -1005,3 +1005,7 @@ html[data-theme="glass"] .modal-foot {
 #profileForm .textarea { min-height: 50px; }
 #profileForm .divider { margin: 9px 0; }
 #profileForm .hint { font-size: 11px; }
+
+/* Каталог сборок на вкладке «Сборки» */
+.builds-pack-search { max-width: 620px; margin-bottom: 14px; }
+.builds-catalog .result-list { margin-top: 4px; }

@@ -13,7 +13,7 @@ MODRINTH_API = "https://api.modrinth.com/v2"
 CURSEFORGE_API = "https://api.curseforge.com/v1"
 CURSEFORGE_GAME_ID = 432
 CF_LOADERS = {"forge": 1, "fabric": 4, "quilt": 5, "neoforge": 6}
-CF_CLASSES = {"mod": 6, "resourcepack": 12, "shader": 6552}
+CF_CLASSES = {"mod": 6, "resourcepack": 12, "shader": 6552, "modpack": 4471}
 FOLDERS = {
     "mod": "mods",
     "resourcepack": "resourcepacks",
@@ -60,7 +60,9 @@ class ModService:
         limit: int = 20,
     ) -> dict[str, Any]:
         provider = (provider or "modrinth").lower()
-        kind = normalize_type(kind)
+        kind = str(kind or "mod").lower()
+        if kind != "modpack":
+            kind = normalize_type(kind)
         if provider == "modrinth":
             return self._search_modrinth(query, kind, mc, loader, offset, limit)
         if provider == "curseforge":
@@ -73,7 +75,7 @@ class ModService:
         facets = [[f"project_type:{kind}"]]
         if mc:
             facets.append([f"versions:{mc}"])
-        if kind == "mod" and loader not in ("", "vanilla"):
+        if kind in ("mod", "modpack") and loader not in ("", "vanilla"):
             facets.append([f"categories:{loader}"])
         params = {
             "query": query or "",
@@ -123,13 +125,17 @@ class ModService:
         }
         if mc:
             params["gameVersion"] = mc
-        if kind == "mod" and loader in CF_LOADERS:
+        if kind in ("mod", "modpack") and loader in CF_LOADERS:
             params["modLoaderType"] = str(CF_LOADERS[loader])
         url = f"{CURSEFORGE_API}/mods/search?" + urllib.parse.urlencode(params)
         data = self.app.http.get_json(url, headers=self._cf_headers())
         hits = []
         for item in data.get("data", []):
             links = item.get("links") or {}
+            latest = next(
+                (entry for entry in item.get("latestFilesIndexes") or [] if isinstance(entry, dict)),
+                {},
+            )
             hits.append({
                 "provider": "curseforge",
                 "id": item.get("id"),
@@ -141,6 +147,9 @@ class ModService:
                 "author": ", ".join(a.get("name", "") for a in item.get("authors") or []),
                 "categories": [c.get("name") for c in item.get("categories") or []],
                 "versions": [v for v in (item.get("latestFilesIndexes") or [])][:8],
+                "file_id": latest.get("fileId"),
+                "file_name": latest.get("filename"),
+                "mc": latest.get("gameVersion") or "",
                 "website": links.get("websiteUrl"),
             })
         total = ((data.get("pagination") or {}).get("totalCount")) or len(hits)

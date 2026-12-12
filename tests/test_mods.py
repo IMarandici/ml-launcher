@@ -120,6 +120,11 @@ class ModrinthTest(unittest.TestCase):
         self.assertIn("categories%3Afabric", url)
         self.assertIn("versions%3A1.20.1", url)
 
+    def test_search_modpacks_uses_project_type(self):
+        self.app.mods.search("modrinth", "", kind="modpack")
+        url, _ = self.app.http.json_calls[-1]
+        self.assertIn("project_type%3Amodpack", url)
+
     def test_install_picks_compatible_version_and_dependencies(self):
         entry = self.app.mods.install(
             self.profile["id"], "modrinth", "sodium", kind="mod",
@@ -209,6 +214,13 @@ class CurseForgeTest(unittest.TestCase):
         self.assertEqual(hit["name"], "JEI")
         _, headers = self.app.http.json_calls[0]
         self.assertEqual(headers["x-api-key"], "key")
+
+    def test_search_modpacks_uses_class_4471(self):
+        self.app.config.set("curseforge_api_key", "key")
+        result = self.app.mods.search("curseforge", "", kind="modpack")
+        url, _ = self.app.http.json_calls[-1]
+        self.assertIn("classId=4471", url)
+        self.assertIn("provider", result["hits"][0])
 
     def test_install_writes_file(self):
         self.app.config.set("curseforge_api_key", "key")

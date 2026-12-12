@@ -18,6 +18,13 @@ const S = {
   hintPending: false,
   hintVisible: false,
   importBusy: false,
+  packs: {
+    provider: "modrinth",
+    query: "",
+    hits: [],
+    total: 0,
+    loading: false,
+  },
   dismissed: new Set(),
   dockMinimized: false,
   update: null,
@@ -2178,6 +2185,25 @@ function renderBackups(host) {
         <p class="hint">${esc(t("backups.modrinth_hint"))}</p>
         <button class="btn" id="doModrinthImport">${svg("download", 16)} ${esc(t("backups.modrinth_btn"))}</button>
       </div>
+    </div>
+    <div class="section-gap"></div>
+    <div class="card builds-catalog">
+      <div class="card-title">
+        <span>${esc(t("backups.catalog"))}</span>
+        <div class="segmented" id="packProviderSeg">
+          <button type="button" data-pack-provider="modrinth" class="${S.packs.provider === "modrinth" ? "active" : ""}">Modrinth</button>
+          <button type="button" data-pack-provider="curseforge" class="${S.packs.provider === "curseforge" ? "active" : ""}">CurseForge</button>
+        </div>
+      </div>
+      <div id="packCfHint" class="hint" style="margin-bottom:10px" ${S.packs.provider === "curseforge" && !S.boot.config.curseforge_api_key_set ? "" : "hidden"}>
+        ${esc(t("mods.cf_key_hint"))}
+        <button class="link-btn" id="packGoSettings">${esc(t("nav.settings"))}</button>
+      </div>
+      <div class="search builds-pack-search">
+        <input class="input" id="packQuery" placeholder="${esc(t("backups.catalog_ph"))}" value="${esc(S.packs.query)}">
+        <button class="btn btn-primary" id="packSearchBtn">${svg("search", 16)} ${esc(t("mods.search_btn"))}</button>
+      </div>
+      <div id="packResults">${renderPackResults()}</div>
     </div>`;
 
   el("doExportBtn")?.addEventListener("click", async () => {
@@ -2245,7 +2271,121 @@ function renderBackups(host) {
   });
 
   el("refreshExports")?.addEventListener("click", loadExports);
+  el("packSearchBtn")?.addEventListener("click", () => searchPacks());
+  el("packQuery")?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") searchPacks();
+  });
+  el("packGoSettings")?.addEventListener("click", () => navigate("settings"));
+  qsa("[data-pack-provider]", host).forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (S.packs.provider === btn.dataset.packProvider) return;
+      S.packs.provider = btn.dataset.packProvider;
+      qsa("[data-pack-provider]", host).forEach((item) => item.classList.toggle("active", item === btn));
+      const hint = el("packCfHint");
+      if (hint) hint.hidden = !(S.packs.provider === "curseforge" && !S.boot.config.curseforge_api_key_set);
+      S.packs.hits = [];
+      searchPacks();
+    });
+  });
+  paintPackResults();
   loadExports();
+  if (!S.packs.hits.length && !S.packs.loading) searchPacks();
+}
+
+function renderPackResults() {
+  if (S.packs.loading) {
+    return `<div class="empty" style="padding:24px"><span class="spin"></span><p style="margin-top:10px">${esc(t("common.loading"))}</p></div>`;
+  }
+  if (!S.packs.hits.length) {
+    return `<p class="muted" style="font-size:12.5px">${esc(t("backups.catalog_empty"))}</p>`;
+  }
+  return `<div class="result-list">${S.packs.hits.map((item) => `
+    <div class="mod-card">
+      <div class="mod-icon">${item.icon ? `<img src="${esc(item.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : svg("package", 22)}</div>
+      <div class="mod-body">
+        <div class="mod-title">${esc(item.name)} <span class="badge">${esc(item.provider === "modrinth" ? "Modrinth" : "CurseForge")}</span></div>
+        <div class="mod-desc">${esc(item.description || "")}</div>
+        <div class="mod-tags">
+          <span>${Number(item.downloads || 0).toLocaleString()} ${esc(t("mods.downloads"))}</span>
+          ${item.mc ? `<span>MC ${esc(item.mc)}</span>` : ""}
+          ${(item.categories || []).slice(0, 3).map((category) => `<span>${esc(category)}</span>`).join("")}
+        </div>
+        <div class="mod-foot">
+          <span class="tiny muted">${esc(item.author || "")}</span>
+          <button class="btn btn-sm btn-primary" data-install-pack="${esc(item.id)}"
+            data-pack-provider="${esc(item.provider)}"
+            data-file-id="${esc(item.file_id || "")}"
+            data-slug="${esc(item.slug || "")}">${svg("download", 14)} ${esc(t("backups.install_pack"))}</button>
+        </div>
+      </div>
+    </div>`).join("")}</div>`;
+}
+
+function paintPackResults() {
+  const box = el("packResults");
+  if (!box) return;
+  box.innerHTML = renderPackResults();
+  qsa("[data-install-pack]", box).forEach((btn) => {
+    btn.addEventListener("click", () => installPack(btn));
+  });
+}
+
+async function searchPacks() {
+  const input = el("packQuery");
+  if (input) S.packs.query = input.value.trim();
+  if (S.packs.provider === "curseforge" && !S.boot.config.curseforge_api_key_set) {
+    // Без ключа запрос всё равно вернёт 403 — достаточно подсказки в карточке.
+    S.packs.hits = [];
+    paintPackResults();
+    return;
+  }
+  S.packs.loading = true;
+  paintPackResults();
+  try {
+    const params = new URLSearchParams({
+      provider: S.packs.provider,
+      kind: "modpack",
+      q: S.packs.query,
+      limit: "20",
+    });
+    const data = await api(`/api/mods/search?${params.toString()}`);
+    S.packs.hits = data.hits || [];
+    S.packs.total = data.total || 0;
+  } catch (err) {
+    S.packs.hits = [];
+    toast("error", t("common.error"), err.message);
+  } finally {
+    S.packs.loading = false;
+    paintPackResults();
+  }
+}
+
+async function installPack(btn) {
+  if (S.importBusy) return;
+  S.importBusy = true;
+  btn.disabled = true;
+  try {
+    const provider = btn.dataset.packProvider;
+    let data;
+    if (provider === "modrinth") {
+      data = await api("/api/import/modrinth", {
+        method: "POST",
+        body: { url: btn.dataset.slug || btn.dataset.installPack },
+      });
+    } else {
+      data = await api("/api/import/curseforge", {
+        method: "POST",
+        body: { project_id: btn.dataset.installPack, file_id: btn.dataset.fileId || null },
+      });
+    }
+    trackTask(data.task);
+    toast("success", t("backups.pack_started"));
+  } catch (err) {
+    toast("error", t("common.error"), err.message);
+  } finally {
+    S.importBusy = false;
+    btn.disabled = false;
+  }
 }
 
 async function loadExports() {

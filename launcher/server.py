@@ -519,6 +519,14 @@ def dispatch(h: "BaseHTTPRequestHandler", state: ServerState, method: str,
         task = _submit_modrinth_import(app, reference)
         return {"task": task.to_dict()}
 
+    if parts == ["import", "curseforge"] and method == "POST":
+        project_id = str(body.get("project_id") or "").strip()
+        if not project_id.isdigit():
+            raise ApiError("Некорректный id сборки CurseForge")
+        file_id = str(body.get("file_id") or "").strip() or None
+        task = _submit_curseforge_import(app, project_id, file_id)
+        return {"task": task.to_dict()}
+
     if parts == ["export", "download"] and method == "GET":
         name = (query.get("file") or [""])[0]
         if not name:
@@ -607,9 +615,8 @@ def _submit_import(app: App, profile: dict, target: Path) -> Any:
     return app.tasks.submit("import", f"Импорт: {profile.get('name')}", run)
 
 
-def _run_archive_import(app: App, task: Any, target: Path) -> dict:
-    """Разбор архива, установка версии/загрузчика и восстановление файлов."""
-    result = app.archive.import_archive(target, task=TaskSlice(task, 2, 55))
+def _finish_archive_import(app: App, task: Any, target: Path, result: dict) -> dict:
+    """Установка версии/загрузчика и восстановление файлов после разбора архива."""
     profile = result["profile"]
     task.progress(56, stage="import.install", detail=profile.get("name") or "")
     try:
@@ -629,6 +636,12 @@ def _run_archive_import(app: App, task: Any, target: Path) -> dict:
     }
 
 
+def _run_archive_import(app: App, task: Any, target: Path) -> dict:
+    """Разбор архива, установка версии/загрузчика и восстановление файлов."""
+    result = app.archive.import_archive(target, task=TaskSlice(task, 2, 55))
+    return _finish_archive_import(app, task, target, result)
+
+
 def _submit_archive_import(app: App, target: Path, label: str) -> Any:
     def run(task: Any) -> dict:
         task.progress(1, stage="import.extract", detail=label)
@@ -642,6 +655,58 @@ def _submit_archive_import(app: App, target: Path, label: str) -> Any:
             raise
 
     return app.tasks.submit("import", f"Импорт: {label}", run, meta={"archive": target.name})
+
+
+def _submit_curseforge_import(app: App, project_id: str, file_id: str | None = None) -> Any:
+    key = f"{project_id}:{file_id or ''}"
+    active = app.tasks.find_active(
+        "import", lambda task: task.meta.get("curseforge") == key
+    )
+    if active is not None:
+        return active
+
+    def run(task: Any) -> dict:
+        task.progress(1, stage="import.resolve", detail=f"CurseForge {project_id}")
+        info = app.archive.curseforge_pack_file(project_id, file_id)
+        url = info.get("downloadUrl")
+        if not url:
+            raise ArchiveError(
+                "CurseForge запретил стороннее скачивание сборки: "
+                "автор отключил прямые загрузки"
+            )
+        filename = safe_filename(info.get("fileName") or f"{project_id}.zip")
+        if not filename.lower().endswith(".zip"):
+            filename += ".zip"
+        target = app.paths.join(app.paths.temp, f"import-{os.urandom(4).hex()}-{filename}")
+
+        def progress(done: int, total: int) -> None:
+            if total:
+                task.progress(
+                    2 + 8 * done / total,
+                    stage="import.download_pack",
+                    detail=f"{done // 1024} / {total // 1024} КБ",
+                )
+
+        try:
+            app.http.download(
+                url, target,
+                sha1=app.archive._cf_sha1(info),
+                size=info.get("fileLength"),
+                progress=progress,
+                guard=task.check_cancelled,
+            )
+            task.check_cancelled()
+            result = app.archive.import_curseforge(target, task=TaskSlice(task, 10, 55))
+            return _finish_archive_import(app, task, target, result)
+        except TaskCancelled:
+            target.unlink(missing_ok=True)
+            raise
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise
+
+    title = f"Импорт CurseForge: {project_id}"
+    return app.tasks.submit("import", title, run, meta={"curseforge": key})
 
 
 def _submit_modrinth_import(app: App, reference: str) -> Any:
