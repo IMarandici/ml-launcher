@@ -72,6 +72,7 @@ const ICONS = {
   spark: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
   "chevron-down": '<path d="m6 9 6 6 6-6"/>',
   "chevron-up": '<path d="m18 15-6-6-6 6"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>',
 };
 
 function svg(name, size = 18) {
@@ -1218,8 +1219,31 @@ async function openProfileModal(profile = null) {
 }
 
 /* ================================================================== mods */
+const MOD_FOLDER_KIND = {
+  mods: "mod",
+  resourcepacks: "resourcepack",
+  shaderpacks: "shader",
+};
+
 function currentModsProfile() {
   return (S.profiles || []).find((p) => p.id === S.mods.profileId) || null;
+}
+
+function updateModsToolbar() {
+  const input = el("modsQuery");
+  const button = el("modsSearchBtn");
+  const local = S.mods.provider === "local";
+  if (input) input.placeholder = local ? t("mods.filter_ph") : t("mods.search_ph");
+  if (button) {
+    button.innerHTML = `${svg("search", 16)} ${esc(local ? t("mods.filter_btn") : t("mods.search_btn"))}`;
+  }
+}
+
+function paintModResults() {
+  const box = el("modsResults");
+  if (!box) return;
+  box.innerHTML = renderModResults();
+  bindModActions(box);
 }
 
 function renderMods(host) {
@@ -1235,6 +1259,7 @@ function renderMods(host) {
         <div class="segmented" id="providerSeg">
           <button data-provider="modrinth" class="${S.mods.provider === "modrinth" ? "active" : ""}">${esc(t("mods.source.modrinth"))}</button>
           <button data-provider="curseforge" class="${S.mods.provider === "curseforge" ? "active" : ""}">${esc(t("mods.source.curseforge"))}</button>
+          <button data-provider="local" class="${S.mods.provider === "local" ? "active" : ""}">${esc(t("mods.source.local"))}</button>
         </div>
       </div>
     </div>
@@ -1252,15 +1277,15 @@ function renderMods(host) {
           <button data-kind="shader" class="${S.mods.kind === "shader" ? "active" : ""}">${esc(t("mods.kind.shader"))}</button>
         </div>
         <div class="search">
-          <input class="input" id="modsQuery" placeholder="${esc(t("mods.search_ph"))}" value="${esc(S.mods.query)}">
-          <button class="btn btn-primary" id="modsSearchBtn">${svg("search", 16)} ${esc(t("mods.search_btn"))}</button>
+          <input class="input" id="modsQuery" placeholder="${esc(S.mods.provider === "local" ? t("mods.filter_ph") : t("mods.search_ph"))}" value="${esc(S.mods.query)}">
+          <button class="btn btn-primary" id="modsSearchBtn">${svg("search", 16)} ${esc(S.mods.provider === "local" ? t("mods.filter_btn") : t("mods.search_btn"))}</button>
         </div>
         <button class="btn btn-icon" id="modsReload" title="${esc(t("common.refresh"))}">${svg("refresh", 16)}</button>
       </div>
       <div id="cfKeyHint" class="hint" style="margin-bottom:12px" ${S.mods.provider === "curseforge" && !S.boot.config.curseforge_api_key_set ? "" : "hidden"}>${esc(t("mods.cf_key_hint"))} <button class="link-btn" id="goSettings">${esc(t("nav.settings"))}</button></div>
       <div id="modsResults">${renderModResults()}</div>
       <div class="section-gap"></div>
-      <div class="card">
+      <div class="card" id="installedCard" ${S.mods.provider === "local" ? "hidden" : ""}>
         <div class="card-title"><span>${esc(t("mods.installed"))}</span><span class="badge" id="installedCount">${S.mods.installed.length}</span></div>
         <div id="installedBox">${renderInstalled()}</div>
       </div>` : `
@@ -1280,13 +1305,12 @@ function renderMods(host) {
       qsa("button", el("providerSeg")).forEach((b) => b.classList.toggle("active", b === btn));
       const hint = el("cfKeyHint");
       if (hint) hint.hidden = !(S.mods.provider === "curseforge" && !S.boot.config.curseforge_api_key_set);
+      const installedCard = el("installedCard");
+      if (installedCard) installedCard.hidden = S.mods.provider === "local";
+      updateModsToolbar();
       S.mods.hits = [];
       S.mods.total = 0;
-      const box = el("modsResults");
-      if (box) {
-        box.innerHTML = renderModResults();
-        bindModActions(box);
-      }
+      paintModResults();
       if (S.mods.query) doSearch(true);
     });
   });
@@ -1325,6 +1349,7 @@ function renderMods(host) {
 }
 
 function renderModResults() {
+  if (S.mods.provider === "local") return renderLocalResults();
   if (S.mods.loading) {
     return `<div class="empty" style="padding:34px"><span class="spin"></span><p style="margin-top:10px">${esc(t("common.loading"))}</p></div>`;
   }
@@ -1351,14 +1376,63 @@ function renderModResults() {
     ${S.mods.hits.length < S.mods.total ? `<div style="text-align:center;margin-top:14px"><button class="btn" id="modsMore">${esc(t("mods.more"))}</button></div>` : ""}`;
 }
 
+function renderLocalResults() {
+  const folder = Object.keys(MOD_FOLDER_KIND).find(
+    (key) => MOD_FOLDER_KIND[key] === S.mods.kind
+  ) || "mods";
+  const query = String(S.mods.query || "").trim().toLowerCase();
+  const items = (S.mods.installed || []).filter((item) => {
+    if (item.folder !== folder) return false;
+    if (!query) return true;
+    return `${item.name} ${item.filename} ${item.project_id || ""}`
+      .toLowerCase()
+      .includes(query);
+  });
+  if (!items.length) {
+    return `<div class="empty" style="padding:28px"><div class="empty-icon">${svg("package", 30)}</div><p>${esc(query ? t("mods.no_results") : t("mods.local_empty"))}</p></div>`;
+  }
+  return `<div class="result-list">${items.map((item) => {
+    const key = item.provider && item.project_id
+      ? `${item.provider}:${item.project_id}`
+      : "";
+    const icon = key ? S.mods.icons[key] || "" : "";
+    const providerLabel = item.provider === "modrinth"
+      ? "Modrinth"
+      : item.provider === "curseforge" ? "CurseForge" : t("mods.source.local");
+    return `
+      <div class="mod-card" ${key ? `data-open-local="${esc(key)}"` : ""}>
+        <div class="mod-icon">${icon ? `<img src="${esc(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : svg("package", 22)}</div>
+        <div class="mod-body">
+          <div class="mod-title">${esc(item.name)} <span class="badge">${esc(providerLabel)}</span></div>
+          <div class="mod-desc">${esc(item.filename)}</div>
+          <div class="mod-tags">
+            <span>${esc(fmtSize(item.size))}</span>
+            <span>· ${esc(item.folder)}</span>
+          </div>
+          <div class="mod-foot">
+            <span class="tiny muted">${esc(item.folder)}</span>
+            <div class="mod-foot-actions">
+              ${key ? `<button class="btn btn-sm" data-local-details="${esc(key)}">${svg("info", 14)} ${esc(t("mods.details"))}</button>` : ""}
+              <button class="btn btn-sm btn-danger" data-remove-mod="${esc(item.file)}" data-name="${esc(item.name)}">${esc(t("mods.remove"))}</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }).join("")}</div>`;
+}
+
 async function doSearch(reset = true) {
+  const input = el("modsQuery");
+  if (input) S.mods.query = input.value.trim();
+  if (S.mods.provider === "local") {
+    paintModResults();
+    return;
+  }
   const profile = currentModsProfile();
   if (!profile) {
     toast("error", t("error.no_profile"), t("mods.select_profile"));
     return;
   }
-  const input = el("modsQuery");
-  if (input) S.mods.query = input.value.trim();
   if (reset) {
     S.mods.offset = 0;
     S.mods.hits = [];
@@ -1434,6 +1508,61 @@ function bindModActions(root) {
       if (item) openProjectDetails(item, S.mods.kind);
     });
   });
+
+  const localMap = new Map();
+  (S.mods.installed || []).forEach((item) => {
+    if (item.provider && item.project_id) {
+      localMap.set(`${item.provider}:${item.project_id}`, item);
+    }
+  });
+  const openLocal = (key) => {
+    const item = localMap.get(key);
+    if (!item) return;
+    openProjectDetails({
+      provider: item.provider,
+      id: item.project_id,
+      name: item.name,
+      icon: S.mods.icons[key] || "",
+      downloads: 0,
+      categories: [],
+      description: "",
+    }, MOD_FOLDER_KIND[item.folder] || "mod", { canInstall: false });
+  };
+  qsa("[data-open-local]", root).forEach((card) => {
+    card.addEventListener("click", (event) => {
+      if (event.target.closest("button")) return;
+      openLocal(card.dataset.openLocal);
+    });
+  });
+  qsa("[data-local-details]", root).forEach((btn) => {
+    btn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openLocal(btn.dataset.localDetails);
+    });
+  });
+
+  bindRemoveMods(root, S.mods.profileId);
+}
+
+function bindRemoveMods(root, profileId) {
+  if (!profileId) return;
+  qsa("[data-remove-mod]", root).forEach((btn) => {
+    if (btn.dataset.removeBound) return;
+    btn.dataset.removeBound = "1";
+    btn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      confirmDialog(t("mods.remove_confirm", { name: btn.dataset.name }), async () => {
+        try {
+          await api(`/api/profiles/${profileId}/mods`, {
+            method: "DELETE",
+            body: { file: btn.dataset.removeMod },
+          });
+          toast("success", t("mods.removed"));
+          loadInstalled(profileId);
+        } catch (err) { toast("error", t("common.error"), err.message); }
+      });
+    });
+  });
 }
 
 async function installMod(projectId, name, provider = S.mods.provider, kind = S.mods.kind) {
@@ -1462,20 +1591,7 @@ function paintInstalled(profileId) {
   box.innerHTML = renderInstalled();
   const count = el("installedCount");
   if (count) count.textContent = String(S.mods.installed.length);
-  qsa("[data-remove-mod]", box).forEach((btn) => {
-    btn.addEventListener("click", () => {
-      confirmDialog(t("mods.remove_confirm", { name: btn.dataset.name }), async () => {
-        try {
-          await api(`/api/profiles/${profileId}/mods`, {
-            method: "DELETE",
-            body: { file: btn.dataset.removeMod },
-          });
-          toast("success", t("mods.removed"));
-          loadInstalled(profileId);
-        } catch (err) { toast("error", t("common.error"), err.message); }
-      });
-    });
-  });
+  bindRemoveMods(box, profileId);
 }
 
 async function loadInstalled(profileId) {
@@ -1486,6 +1602,7 @@ async function loadInstalled(profileId) {
     S.mods.installed = data.mods || [];
     S.mods.icons = {};
     paintInstalled(profileId);
+    if (S.mods.provider === "local") paintModResults();
 
     // Иконки подгружаются отдельно (сервер кэширует их пачками), чтобы
     // список не ждал сетевых запросов.
@@ -1493,6 +1610,7 @@ async function loadInstalled(profileId) {
       if (S.mods.profileId !== profileId) return;
       S.mods.icons = (result && result.icons) || {};
       paintInstalled(profileId);
+      if (S.mods.provider === "local") paintModResults();
     }).catch(() => { /* без иконок */ });
   } catch (err) { /* ignore */ }
 }
@@ -2523,8 +2641,9 @@ function openPackDetails(item) {
   return openProjectDetails(item, "modpack");
 }
 
-async function openProjectDetails(item, kind = "modpack") {
+async function openProjectDetails(item, kind = "modpack", options = {}) {
   const isPack = kind === "modpack" || kind === "pack";
+  const canInstall = options.canInstall !== false;
   const provider = item.provider;
   const projectId = item.id;
   const title = item.name || projectId || t("backups.catalog");
@@ -2534,25 +2653,25 @@ async function openProjectDetails(item, kind = "modpack") {
     wide: true,
     body: `
       <div class="pack-detail-head">
-        <div class="mod-icon">${item.icon ? `<img src="${esc(item.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : svg("package", 22)}</div>
+        <div class="mod-icon" id="packDetailIcon">${item.icon ? `<img src="${esc(item.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : svg("package", 22)}</div>
         <div style="min-width:0">
           <h3>${esc(title)}</h3>
-          <div class="pack-badges">
+          <div class="pack-badges" id="packDetailBadges">
             <span class="badge">${esc(provider === "modrinth" ? "Modrinth" : "CurseForge")}</span>
             <span class="badge">${Number(item.downloads || 0).toLocaleString()} ${esc(t("mods.downloads"))}</span>
             ${(item.categories || []).slice(0, 4).map((category) => `<span class="badge">${esc(category)}</span>`).join("")}
           </div>
         </div>
       </div>
-      <p class="hint">${esc(item.description || "")}</p>
+      <p class="hint" id="packDetailSummary">${esc(item.description || "")}</p>
       <div id="packDetailBody" class="pack-detail-body"><span class="spin"></span> ${esc(t("common.loading"))}</div>`,
     footer: `
       <button class="btn" data-modal-close>${esc(t("common.close"))}</button>
-      <button class="btn btn-primary" data-detail-install
+      ${canInstall ? `<button class="btn btn-primary" data-detail-install
         data-pack-provider="${esc(provider)}"
         data-install-pack="${esc(projectId)}"
         data-file-id="${esc(item.file_id || "")}"
-        data-slug="${esc(item.slug || "")}">${svg("download", 16)} ${esc(installLabel)}</button>`,
+        data-slug="${esc(item.slug || "")}">${svg("download", 16)} ${esc(installLabel)}</button>` : ""}`,
   });
   root.querySelector("[data-detail-install]")?.addEventListener("click", async (event) => {
     const btn = event.currentTarget;
@@ -2566,11 +2685,33 @@ async function openProjectDetails(item, kind = "modpack") {
 
   try {
     const data = await api(`/api/packs/${encodeURIComponent(provider)}/${encodeURIComponent(projectId)}`);
-    renderPackDetailBody(data.pack || {});
+    const pack = data.pack || {};
+    renderPackDetailBody(pack);
+    updateDetailHeader(pack, provider);
   } catch (err) {
     const box = el("packDetailBody");
     if (box) box.innerHTML = `<span class="badge red">${esc(err.message)}</span>`;
   }
+}
+
+function updateDetailHeader(pack, provider) {
+  const icon = el("packDetailIcon");
+  if (icon && pack.icon) {
+    icon.innerHTML = `<img src="${esc(pack.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">`;
+  }
+  const badges = el("packDetailBadges");
+  if (badges) {
+    const items = [`<span class="badge">${esc(provider === "modrinth" ? "Modrinth" : "CurseForge")}</span>`];
+    if (Number(pack.downloads || 0) > 0) {
+      items.push(`<span class="badge">${Number(pack.downloads).toLocaleString()} ${esc(t("mods.downloads"))}</span>`);
+    }
+    (pack.categories || []).slice(0, 4).forEach((category) => {
+      items.push(`<span class="badge">${esc(category)}</span>`);
+    });
+    badges.innerHTML = items.join("");
+  }
+  const summary = el("packDetailSummary");
+  if (summary && pack.summary) summary.textContent = pack.summary;
 }
 
 function renderPackDetailBody(pack) {

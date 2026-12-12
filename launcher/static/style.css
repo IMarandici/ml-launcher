@@ -377,6 +377,7 @@ img { max-width: 100%; }
 .mod-title { font-weight: 650; font-size: 13.5px; display: flex; align-items: center; gap: 7px; }
 .mod-desc { color: var(--muted); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mod-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
+.mod-foot-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .mod-tags { display: flex; gap: 5px; flex-wrap: wrap; color: var(--muted-2); font-size: 11px; }
 
 .installed-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
