@@ -2563,6 +2563,11 @@ function wirePackImages(box) {
   nodes.forEach((node, index) => {
     const url = node.getAttribute("src") || "";
     if (!url) return;
+    // Картинка-ссылка должна открывать ссылку, а не лайтбокс.
+    if (node.closest("a")) {
+      node.classList.add("linked-image");
+      return;
+    }
     node.classList.add("zoomable");
     node.addEventListener("click", (event) => {
       event.preventDefault();
