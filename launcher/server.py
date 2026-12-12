@@ -910,6 +910,13 @@ def _update_settings(app: App, body: dict) -> dict:
     if "ui" in body and isinstance(body["ui"], dict):
         if "glass" in body["ui"]:
             app.config.patch_section("ui", {"glass": bool(body["ui"]["glass"])})
+        if "palette" in body["ui"]:
+            palette = str(body["ui"]["palette"] or "").strip().lower()
+            if palette in {
+                "emerald", "ocean", "violet", "rose",
+                "amber", "sunset", "crimson", "slate",
+            }:
+                app.config.patch_section("ui", {"palette": palette})
     if "downloads" in body and isinstance(body["downloads"], dict):
         downloads = body["downloads"]
         patch = {}

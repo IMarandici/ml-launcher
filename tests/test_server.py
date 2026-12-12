@@ -217,6 +217,26 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertFalse(data["config"]["ui"]["glass"])
 
+    def test_palette_setting(self):
+        status, data = self.json("POST", "/api/settings", {"ui": {"palette": "ocean"}})
+        self.assertEqual(status, 200)
+        self.assertEqual(data["config"]["ui"]["palette"], "ocean")
+        _, boot = self.json("GET", "/api/bootstrap")
+        self.assertEqual(boot["config"]["ui"]["palette"], "ocean")
+        cfg = json.loads((self.root / "launcher_config.json").read_text("utf-8"))
+        self.assertEqual(cfg["ui"]["palette"], "ocean")
+
+        # Тема и палитра хранятся независимо.
+        self.json("POST", "/api/settings", {"ui": {"glass": True}})
+        _, boot = self.json("GET", "/api/bootstrap")
+        self.assertTrue(boot["config"]["ui"]["glass"])
+        self.assertEqual(boot["config"]["ui"]["palette"], "ocean")
+
+        # Неизвестная палитра не сохраняется.
+        self.json("POST", "/api/settings", {"ui": {"palette": "neon"}})
+        _, boot = self.json("GET", "/api/bootstrap")
+        self.assertEqual(boot["config"]["ui"]["palette"], "ocean")
+
     def test_pack_details_route(self):
         self.app.mods.pack_details = lambda provider, project_id: {
             "provider": provider, "id": project_id, "name": "Pack",

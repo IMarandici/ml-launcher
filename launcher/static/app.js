@@ -82,6 +82,64 @@ function svg(name, size = 18) {
   return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ""}</svg>`;
 }
 
+const PALETTES = [
+  {
+    id: "emerald", accent: "#34d399", strong: "#10b981", light: "#6ee7b7",
+    dark: "#059669", ink: "#032019", rgb: "52, 211, 153",
+    strongRgb: "16, 185, 129", lightRgb: "94, 234, 190", glow: "139, 92, 246",
+  },
+  {
+    id: "ocean", accent: "#38bdf8", strong: "#0ea5e9", light: "#7dd3fc",
+    dark: "#0284c7", ink: "#041e2b", rgb: "56, 189, 248",
+    strongRgb: "14, 165, 233", lightRgb: "125, 211, 252", glow: "99, 102, 241",
+  },
+  {
+    id: "violet", accent: "#a78bfa", strong: "#8b5cf6", light: "#c4b5fd",
+    dark: "#7c3aed", ink: "#1a1030", rgb: "167, 139, 250",
+    strongRgb: "139, 92, 246", lightRgb: "196, 181, 253", glow: "56, 189, 248",
+  },
+  {
+    id: "rose", accent: "#fb7185", strong: "#f43f5e", light: "#fda4af",
+    dark: "#e11d48", ink: "#2b0710", rgb: "251, 113, 133",
+    strongRgb: "244, 63, 94", lightRgb: "253, 164, 175", glow: "168, 85, 247",
+  },
+  {
+    id: "amber", accent: "#fbbf24", strong: "#f59e0b", light: "#fde68a",
+    dark: "#d97706", ink: "#2a1a02", rgb: "251, 191, 36",
+    strongRgb: "245, 158, 11", lightRgb: "253, 230, 138", glow: "251, 113, 133",
+  },
+  {
+    id: "sunset", accent: "#fb923c", strong: "#f97316", light: "#fdba74",
+    dark: "#ea580c", ink: "#2b1304", rgb: "251, 146, 60",
+    strongRgb: "249, 115, 22", lightRgb: "253, 186, 116", glow: "239, 68, 68",
+  },
+  {
+    id: "crimson", accent: "#f87171", strong: "#ef4444", light: "#fca5a5",
+    dark: "#dc2626", ink: "#2b0808", rgb: "248, 113, 113",
+    strongRgb: "239, 68, 68", lightRgb: "252, 165, 165", glow: "245, 158, 11",
+  },
+  {
+    id: "slate", accent: "#94a3b8", strong: "#64748b", light: "#cbd5e1",
+    dark: "#475569", ink: "#0b1220", rgb: "148, 163, 184",
+    strongRgb: "100, 116, 139", lightRgb: "203, 213, 225", glow: "56, 189, 248",
+  },
+];
+
+function applyPalette(id) {
+  const palette = PALETTES.find((item) => item.id === id) || PALETTES[0];
+  const root = document.documentElement;
+  root.dataset.paletteId = palette.id;
+  root.style.setProperty("--accent", palette.accent);
+  root.style.setProperty("--accent-strong", palette.strong);
+  root.style.setProperty("--accent-light", palette.light);
+  root.style.setProperty("--accent-dark", palette.dark);
+  root.style.setProperty("--accent-ink", palette.ink);
+  root.style.setProperty("--accent-rgb", palette.rgb);
+  root.style.setProperty("--accent-strong-rgb", palette.strongRgb);
+  root.style.setProperty("--accent-light-rgb", palette.lightRgb);
+  root.style.setProperty("--glow-rgb", palette.glow);
+}
+
 /* ================================================================== utils */
 /* Описание сборок: Markdown + безопасный HTML (marked + DOMPurify). */
 const FRAME_ATTRS = new Set([
@@ -2124,6 +2182,7 @@ function renderSettings(host) {
   const network = config.network || {};
   const updates = config.updates || {};
   const ui = config.ui || {};
+  const activePalette = ui.palette || "emerald";
   const updateInfo = (S.boot && S.boot.update) || {};
   const mirrors = (S.boot && S.boot.mirrors) || [];
   const configuredMirror = normalizeMirror(
@@ -2171,6 +2230,16 @@ function renderSettings(host) {
             <button type="button" data-theme-choice="glass" class="${ui.glass ? "active" : ""}">${esc(t("settings.theme_glass"))}</button>
           </div>
           <p class="hint" style="margin-top:8px">${esc(t("settings.theme_hint"))}</p>
+          <div class="field" style="margin-top:12px">
+            <label>${esc(t("settings.palette"))}</label>
+            <div class="palette-grid" id="paletteSwitch">
+              ${PALETTES.map((item) => `
+                <button type="button" class="palette-swatch ${activePalette === item.id ? "active" : ""}"
+                  data-palette="${item.id}" title="${esc(t(`settings.palette.${item.id}`))}"
+                  style="--swatch-a:${item.accent};--swatch-b:${item.strong}"></button>`).join("")}
+            </div>
+            <p class="hint" style="margin-top:8px">${esc(t("settings.palette_hint"))}</p>
+          </div>
         </div>
 
         <div class="card">
@@ -2344,6 +2413,22 @@ function renderSettings(host) {
       qsa("[data-theme-choice]", host).forEach((item) => item.classList.toggle("active", item === btn));
       try {
         await api("/api/settings", { method: "POST", body: { ui: { glass } } });
+      } catch (err) {
+        toast("error", t("common.error"), err.message);
+      }
+    });
+  });
+  qsa("[data-palette]", host).forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const palette = btn.dataset.palette;
+      S.boot.config = {
+        ...(S.boot.config || {}),
+        ui: { ...((S.boot.config && S.boot.config.ui) || {}), palette },
+      };
+      applyTheme();
+      qsa("[data-palette]", host).forEach((item) => item.classList.toggle("active", item === btn));
+      try {
+        await api("/api/settings", { method: "POST", body: { ui: { palette } } });
       } catch (err) {
         toast("error", t("common.error"), err.message);
       }
@@ -3021,8 +3106,9 @@ async function loadExports() {
 
 /* ================================================================== language */
 function applyTheme() {
-  const glass = !!(S.boot && S.boot.config && S.boot.config.ui && S.boot.config.ui.glass);
-  document.documentElement.dataset.theme = glass ? "glass" : "classic";
+  const ui = (S.boot && S.boot.config && S.boot.config.ui) || {};
+  document.documentElement.dataset.theme = ui.glass ? "glass" : "classic";
+  applyPalette(ui.palette || "emerald");
 }
 
 function applyLanguage(lang, translations, languages) {

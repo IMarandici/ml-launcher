@@ -97,6 +97,9 @@ BMCLAPI) и HTTP(S)-прокси.
 ### Оформление и языки
 - Классическая тема по умолчанию; **Liquid Glass** включается в «Настройки → Оформление»
   и применяется сразу. Плавные переключатели, стеклянные панели, меню и модальные окна.
+- **Палитра** из 8 акцентных цветов (изумруд, океан, фиалка, роза, янтарь, закат,
+  багровый, графит) меняет кнопки, значки, прогресс и подсветку. Работает в обеих
+  темах и сохраняется в конфиге.
 - RU/EN на лету; свой язык — JSON в `ROOT_DIR\locales\` (копия `ru.json` с `_meta.code`).
 
 ## Структура ROOT_DIR
@@ -123,7 +126,7 @@ Python 3.12+; для сборки — PyInstaller, pywebview и Pillow (икон
 ```powershell
 python -m pip install -r requirements.txt
 python -m launcher --root D:\MLData
-python -m unittest discover -s tests     # 237 тестов
+python -m unittest discover -s tests     # 238 тестов
 python scripts\live_check.py C:\Temp\ml-live
 ```
 
