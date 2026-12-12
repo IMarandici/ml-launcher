@@ -1012,6 +1012,14 @@ html[data-theme="glass"] .modal-foot {
 
 /* Вкладка «Сборки»: каталог сверху, экспорт — в карточке архивов */
 .builds-catalog-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
-.builds-catalog-toolbar .builds-pack-search { flex: 1 1 360px; max-width: none; margin-bottom: 0; }
+.builds-catalog-toolbar .builds-pack-search {
+  flex: 1 1 420px;
+  max-width: 720px;
+  min-width: 240px;
+  margin-bottom: 0;
+  display: flex;
+  gap: 8px;
+}
+.builds-catalog-toolbar .builds-pack-search .input { flex: 1; min-width: 0; }
 .archives-export { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .archives-export .select { max-width: 320px; }

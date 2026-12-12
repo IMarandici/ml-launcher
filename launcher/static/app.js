@@ -2172,7 +2172,7 @@ function renderBackups(host) {
           <button class="btn btn-primary" id="packSearchBtn">${svg("search", 16)} ${esc(t("mods.search_btn"))}</button>
         </div>
         <input type="file" id="importFile" accept=".zip,.mrpack" class="hidden">
-        <button class="btn btn-sm" id="doImportBtn">${svg("upload", 14)} ${esc(t("backups.import_file"))}</button>
+        <button class="btn" id="doImportBtn">${svg("upload", 16)} ${esc(t("backups.import_file"))}</button>
       </div>
       <div id="packResults">${renderPackResults()}</div>
     </div>
