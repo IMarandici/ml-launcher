@@ -806,9 +806,10 @@ img { max-width: 100%; }
 .skin-actions .btn { flex: 1; }
 .skin-editor { display: flex; gap: 18px; flex-wrap: wrap; }
 .skin-editor-preview {
-  width: 190px;
-  height: 250px;
-  flex: 0 0 190px;
+  width: 220px;
+  height: 300px;
+  flex: 0 0 220px;
+  position: relative;
   display: grid;
   place-items: center;
   border: 1px solid var(--border);
@@ -822,7 +823,22 @@ img { max-width: 100%; }
 .skin-editor-preview canvas { width: 100%; height: 100%; display: block; }
 .skin-editor-preview img { max-width: 170px; max-height: 230px; image-rendering: pixelated; }
 .skin-editor-fields { flex: 1; min-width: 230px; }
+.skin-texture-btn { align-self: flex-start; cursor: pointer; }
+.skin-drag-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 7px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted-2);
+  pointer-events: none;
+}
 .cape-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 9px; align-items: start; }
+.skin-editor .cape-list { grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 6px; max-height: 260px; overflow-y: auto; padding-right: 2px; }
+.skin-editor .cape-option { padding: 6px 5px; gap: 4px; font-size: 10.5px; }
+.skin-editor .cape-option img { width: 64px; height: 32px; }
+.skin-editor .cape-none { width: 64px; height: 32px; }
 .cape-option {
   display: flex;
   flex-direction: column;

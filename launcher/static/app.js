@@ -2089,7 +2089,6 @@ function renderAccounts(host) {
         <p class="hint">${esc(t("accounts.preview_hint"))}</p>
         <div class="skin-actions">
           <button class="btn btn-sm" id="changeSkinBtn" ${canEditSkin ? "" : "disabled"}>${svg("edit", 14)} ${esc(t("accounts.change_skin"))}</button>
-          <button class="btn btn-sm" id="changeCapeBtn" ${canEditSkin ? "" : "disabled"}>${svg("archive", 14)} ${esc(t("accounts.change_cape"))}</button>
         </div>
         ${account && !canEditSkin ? `<p class="hint">${esc(t("accounts.skin_msa_only"))}</p>` : ""}
       </aside>
@@ -2107,7 +2106,6 @@ function renderAccounts(host) {
 
   el("msLoginBtn")?.addEventListener("click", startMicrosoftLogin);
   el("changeSkinBtn")?.addEventListener("click", () => openSkinEditor(account));
-  el("changeCapeBtn")?.addEventListener("click", () => openCapeEditor(account));
 
   qsa("[data-account-action]", host).forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -2144,8 +2142,12 @@ function openSkinEditor(account) {
   if (!account || account.type !== "msa") return;
   let payload = "";
   let variant = "classic";
+  let variantTouched = false;
+  let capeSelection = "";
+  let capeTouched = false;
   let viewer = null;
-  const skinUrl = `/api/accounts/${encodeURIComponent(account.id)}/skin?t=${Date.now()}`;
+  const accountId = encodeURIComponent(account.id);
+  const skinUrl = `/api/accounts/${accountId}/skin?t=${Date.now()}`;
   const modal = openModal({
     title: t("accounts.skin_title"),
     wide: true,
@@ -2159,37 +2161,46 @@ function openSkinEditor(account) {
           <canvas id="skinEditorCanvas"></canvas>
           <img id="skinUploadPreview" src="${skinUrl}" alt="" hidden>
           <div class="skin-fallback" id="skinEditorFallback" hidden>${esc(t("accounts.preview_unavailable"))}</div>
+          <div class="skin-drag-hint">${svg("refresh", 13)} ${esc(t("accounts.drag_rotate"))}</div>
         </div>
         <div class="skin-editor-fields">
           <div class="field">
-            <label>${esc(t("accounts.skin_file"))}</label>
-            <input class="input" type="file" id="skinFile" accept="image/png">
+            <label>${esc(t("accounts.texture"))}</label>
+            <label class="btn btn-sm skin-texture-btn" for="skinFile">${svg("upload", 14)} ${esc(t("accounts.replace_texture"))}</label>
+            <input type="file" id="skinFile" accept="image/png" hidden>
             <div class="hint">${esc(t("accounts.skin_hint"))}</div>
           </div>
           <div class="field">
-            <label>${esc(t("accounts.skin_variant"))}</label>
+            <label>${esc(t("accounts.arms"))}</label>
             <div class="segmented" id="skinVariant">
-              <button type="button" data-skin-variant="classic" class="active">${esc(t("accounts.skin_classic"))}</button>
-              <button type="button" data-skin-variant="slim">${esc(t("accounts.skin_slim"))}</button>
+              <button type="button" data-skin-variant="classic" class="active">${esc(t("accounts.arms_wide"))}</button>
+              <button type="button" data-skin-variant="slim">${esc(t("accounts.arms_slim"))}</button>
             </div>
+          </div>
+          <div class="field">
+            <label>${esc(t("accounts.cape_label"))}</label>
+            <div id="skinCapeList" class="cape-list compact"><span class="spin"></span> ${esc(t("common.loading"))}</div>
           </div>
         </div>
       </div>`,
     footer: `
       <button class="btn" data-modal-close>${esc(t("common.cancel"))}</button>
-      <button class="btn btn-primary" id="uploadSkinBtn">${svg("upload", 16)} ${esc(t("accounts.skin_upload"))}</button>`,
+      <button class="btn btn-primary" id="saveSkinBtn">${svg("check", 16)} ${esc(t("accounts.save_skin"))}</button>`,
   });
+
   const fileInput = qs("#skinFile", modal);
   const preview = qs("#skinUploadPreview", modal);
   const canvas = qs("#skinEditorCanvas", modal);
   const fallback = qs("#skinEditorFallback", modal);
-  const button = qs("#uploadSkinBtn", modal);
+  const capeBox = qs("#skinCapeList", modal);
+  const saveButton = qs("#saveSkinBtn", modal);
+
   if (typeof skinview3d !== "undefined" && window.WebGLRenderingContext) {
     try {
       viewer = new skinview3d.SkinViewer({
         canvas,
-        width: 190,
-        height: 250,
+        width: 220,
+        height: 280,
         skin: skinUrl,
       });
       viewer.animation = new skinview3d.IdleAnimation();
@@ -2203,6 +2214,58 @@ function openSkinEditor(account) {
     if (preview) preview.hidden = false;
     if (fallback) fallback.hidden = true;
   }
+
+  const paintSkinPreview = () => {
+    if (!viewer) return;
+    try {
+      viewer.loadSkin(payload || skinUrl, {
+        model: variantTouched ? variant : "auto-detect",
+      });
+    } catch (err) { /* ignore */ }
+  };
+
+  const paintCapes = (capes) => {
+    if (!capeBox) return;
+    const active = capes.find((cape) => cape.active);
+    capeSelection = active ? active.id : "";
+    capeBox.innerHTML = `
+      <button type="button" class="cape-option ${active ? "" : "active"}" data-cape-id="">
+        <span class="cape-none">${svg("x", 18)}</span>
+        <span>${esc(t("accounts.cape_none"))}</span>
+      </button>
+      ${capes.map((cape) => `
+        <button type="button" class="cape-option ${cape.active ? "active" : ""}" data-cape-id="${esc(cape.id)}">
+          ${cape.url ? `<img src="${esc(cape.url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}
+          <span>${esc(cape.alias || cape.id)}</span>
+        </button>`).join("")}`;
+    if (!capes.length) {
+      capeBox.insertAdjacentHTML("beforeend", `<p class="hint" style="grid-column:1/-1">${esc(t("accounts.cape_empty"))}</p>`);
+    }
+    if (active && active.url && viewer) {
+      try { viewer.loadCape(active.url); } catch (err) { /* ignore */ }
+    }
+    qsa("[data-cape-id]", capeBox).forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.capeId || "";
+        const cape = capes.find((item) => item.id === id);
+        capeSelection = id;
+        capeTouched = true;
+        qsa("[data-cape-id]", capeBox).forEach((item) => {
+          item.classList.toggle("active", item === btn);
+        });
+        if (viewer) {
+          try { viewer.loadCape(cape?.url || null); } catch (err) { /* ignore */ }
+        }
+      });
+    });
+  };
+
+  api(`/api/accounts/${accountId}/capes`)
+    .then((data) => paintCapes(data.capes || []))
+    .catch((err) => {
+      if (capeBox) capeBox.innerHTML = `<span class="badge red">${esc(err.message)}</span>`;
+    });
+
   fileInput?.addEventListener("change", () => {
     const file = fileInput.files && fileInput.files[0];
     if (!file) return;
@@ -2215,90 +2278,62 @@ function openSkinEditor(account) {
     reader.onload = () => {
       payload = String(reader.result || "");
       if (preview) preview.src = payload;
-      if (viewer) {
-        try { viewer.loadSkin(payload); } catch (err) { /* ignore */ }
-      }
+      paintSkinPreview();
     };
     reader.readAsDataURL(file);
   });
+
   qsa("[data-skin-variant]", modal).forEach((btn) => {
     btn.addEventListener("click", () => {
       variant = btn.dataset.skinVariant;
+      variantTouched = true;
       qsa("[data-skin-variant]", modal).forEach((item) => {
         item.classList.toggle("active", item === btn);
       });
+      paintSkinPreview();
     });
   });
-  button?.addEventListener("click", async () => {
-    if (!payload) {
-      toast("error", t("common.error"), t("accounts.skin_file"));
+
+  const uploadSkin = (base64) => api(`/api/accounts/${accountId}/skin`, {
+    method: "POST",
+    body: { image: base64, variant },
+  });
+
+  saveButton?.addEventListener("click", async () => {
+    if (!payload && !variantTouched && !capeTouched) {
+      closeModal();
       return;
     }
-    button.disabled = true;
+    saveButton.disabled = true;
     try {
-      await api(`/api/accounts/${encodeURIComponent(account.id)}/skin`, {
-        method: "POST",
-        body: { image: payload.split(",").pop(), variant },
-      });
-      toast("success", t("accounts.skin_updated"));
+      if (payload) {
+        await uploadSkin(payload.split(",").pop());
+      } else if (variantTouched) {
+        const response = await fetch(`/api/accounts/${accountId}/skin?t=${Date.now()}`);
+        if (!response.ok) throw new Error(t("accounts.preview_unavailable"));
+        const blob = await response.blob();
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ""));
+          reader.onerror = () => reject(new Error("read"));
+          reader.readAsDataURL(blob);
+        });
+        await uploadSkin(dataUrl.split(",").pop());
+      }
+      if (capeTouched) {
+        await api(`/api/accounts/${accountId}/cape`, {
+          method: "POST",
+          body: { cape_id: capeSelection || null },
+        });
+      }
+      toast("success", t(payload || variantTouched ? "accounts.skin_updated" : "accounts.cape_updated"));
       closeModal();
       renderView();
     } catch (err) {
       toast("error", t("common.error"), err.message);
-      button.disabled = false;
+      saveButton.disabled = false;
     }
   });
-}
-
-function openCapeEditor(account) {
-  if (!account || account.type !== "msa") return;
-  openModal({
-    title: t("accounts.cape_title"),
-    wide: true,
-    body: `<div id="capeList" class="cape-list"><span class="spin"></span> ${esc(t("common.loading"))}</div>`,
-    footer: `<button class="btn" data-modal-close>${esc(t("common.close"))}</button>`,
-  });
-  const paint = (capes) => {
-    const box = el("capeList");
-    if (!box) return;
-    const active = capes.some((cape) => cape.active);
-    box.innerHTML = `
-      <button type="button" class="cape-option ${active ? "" : "active"}" data-cape-id="">
-        <span class="cape-none">${svg("x", 22)}</span>
-        <span>${esc(t("accounts.cape_none"))}</span>
-      </button>
-      ${capes.map((cape) => `
-        <button type="button" class="cape-option ${cape.active ? "active" : ""}" data-cape-id="${esc(cape.id)}">
-          ${cape.url ? `<img src="${esc(cape.url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}
-          <span>${esc(cape.alias || cape.id)}</span>
-        </button>`).join("")}`;
-    if (!capes.length) {
-      box.insertAdjacentHTML("beforeend", `<p class="hint" style="grid-column:1/-1">${esc(t("accounts.cape_empty"))}</p>`);
-    }
-    qsa("[data-cape-id]", box).forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        btn.disabled = true;
-        try {
-          await api(`/api/accounts/${encodeURIComponent(account.id)}/cape`, {
-            method: "POST",
-            body: { cape_id: btn.dataset.capeId || null },
-          });
-          toast("success", t("accounts.cape_updated"));
-          closeModal();
-          renderView();
-        } catch (err) {
-          toast("error", t("common.error"), err.message);
-          btn.disabled = false;
-        }
-      });
-    });
-  };
-  api(`/api/accounts/${encodeURIComponent(account.id)}/capes`)
-    .then((data) => paint(data.capes || []))
-    .catch((err) => {
-      const box = el("capeList");
-      if (box) box.innerHTML = `<span class="badge red">${esc(err.message)}</span>`;
-    });
 }
 
 /* ------------------------------------------------------------ 3D skin preview */
