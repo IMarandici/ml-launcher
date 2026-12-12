@@ -84,7 +84,13 @@ if (-not $Yes) {
     }
 }
 
-if ($Notes) {
+$notesFile = ""
+if ($Notes -and (Test-Path -LiteralPath $Notes -PathType Leaf)) {
+    $notesFile = (Resolve-Path -LiteralPath $Notes).Path
+}
+if ($notesFile) {
+    gh release create $tag $exe --repo $Repo --title $title --notes-file $notesFile --latest
+} elseif ($Notes) {
     gh release create $tag $exe --repo $Repo --title $title --notes $Notes --latest
 } else {
     gh release create $tag $exe --repo $Repo --title $title --generate-notes --latest
