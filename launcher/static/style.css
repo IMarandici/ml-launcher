@@ -1025,8 +1025,10 @@ html[data-theme="glass"] .modal-foot {
 .archives-export .select { max-width: 320px; }
 
 /* Подробности сборки */
-.mod-card[data-open-pack] { cursor: pointer; }
-.mod-card[data-open-pack]:hover { border-color: var(--border-strong); }
+.mod-card[data-open-pack],
+.mod-card[data-open-mod] { cursor: pointer; }
+.mod-card[data-open-pack]:hover,
+.mod-card[data-open-mod]:hover { border-color: var(--border-strong); }
 .pack-detail-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 10px; }
 .pack-detail-head h3 { font-size: 17px; margin-bottom: 7px; }
 .pack-badges { display: flex; gap: 6px; flex-wrap: wrap; }

@@ -1333,7 +1333,7 @@ function renderModResults() {
   }
   return `
     <div class="result-list">${S.mods.hits.map((item) => `
-      <div class="mod-card">
+      <div class="mod-card" data-open-mod="${esc(item.provider + ":" + item.id)}">
         <div class="mod-icon">${item.icon ? `<img src="${esc(item.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : svg("package", 22)}</div>
         <div class="mod-body">
           <div class="mod-title">${esc(item.name)} ${S.mods.kind === "mod" ? "" : `<span class="badge">${esc(item.provider)}</span>`}</div>
@@ -1425,20 +1425,34 @@ function bindModActions(root) {
   qsa("[data-install-mod]", root).forEach((btn) => {
     btn.addEventListener("click", () => installMod(btn.dataset.installMod, btn.dataset.name));
   });
+  qsa("[data-open-mod]", root).forEach((card) => {
+    card.addEventListener("click", (event) => {
+      if (event.target.closest("[data-install-mod]")) return;
+      const item = S.mods.hits.find(
+        (hit) => `${hit.provider}:${hit.id}` === card.dataset.openMod
+      );
+      if (item) openProjectDetails(item, S.mods.kind);
+    });
+  });
 }
 
-async function installMod(projectId, name) {
+async function installMod(projectId, name, provider = S.mods.provider, kind = S.mods.kind) {
   const profile = currentModsProfile();
-  if (!profile) return;
+  if (!profile) {
+    toast("error", t("error.no_profile"), t("mods.select_profile"));
+    return false;
+  }
   try {
     const data = await api(`/api/profiles/${profile.id}/mods/install`, {
       method: "POST",
-      body: { provider: S.mods.provider, project_id: projectId, kind: S.mods.kind },
+      body: { provider, project_id: projectId, kind },
     });
     trackTask(data.task);
     toast("success", t("mods.install_started"), name);
+    return true;
   } catch (err) {
     toast("error", t("common.error"), err.message);
+    return false;
   }
 }
 
@@ -2505,10 +2519,16 @@ async function installPack(btn) {
   }
 }
 
-async function openPackDetails(item) {
+function openPackDetails(item) {
+  return openProjectDetails(item, "modpack");
+}
+
+async function openProjectDetails(item, kind = "modpack") {
+  const isPack = kind === "modpack" || kind === "pack";
   const provider = item.provider;
   const projectId = item.id;
-  const title = item.name || t("backups.catalog");
+  const title = item.name || projectId || t("backups.catalog");
+  const installLabel = isPack ? t("backups.install_pack") : t("mods.install");
   const root = openModal({
     title,
     wide: true,
@@ -2528,15 +2548,20 @@ async function openPackDetails(item) {
       <div id="packDetailBody" class="pack-detail-body"><span class="spin"></span> ${esc(t("common.loading"))}</div>`,
     footer: `
       <button class="btn" data-modal-close>${esc(t("common.close"))}</button>
-      <button class="btn btn-primary" data-pack-detail-install
+      <button class="btn btn-primary" data-detail-install
         data-pack-provider="${esc(provider)}"
         data-install-pack="${esc(projectId)}"
         data-file-id="${esc(item.file_id || "")}"
-        data-slug="${esc(item.slug || "")}">${svg("download", 16)} ${esc(t("backups.install_pack"))}</button>`,
+        data-slug="${esc(item.slug || "")}">${svg("download", 16)} ${esc(installLabel)}</button>`,
   });
-  root.querySelector("[data-pack-detail-install]")?.addEventListener("click", async (event) => {
-    const ok = await installPack(event.currentTarget);
+  root.querySelector("[data-detail-install]")?.addEventListener("click", async (event) => {
+    const btn = event.currentTarget;
+    if (!isPack) btn.disabled = true;
+    const ok = isPack
+      ? await installPack(btn)
+      : await installMod(projectId, title, provider, kind);
     if (ok) closeModal();
+    else if (!isPack) btn.disabled = false;
   });
 
   try {
