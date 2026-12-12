@@ -36,8 +36,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # Тема интерфейса: classic (по умолчанию) или glass (Liquid Glass).
         "glass": False,
         # Акцентная палитра: emerald, ocean, violet, rose, amber, sunset,
-        # crimson или slate.
+        # crimson, slate или custom (тогда используется accent).
         "palette": "emerald",
+        "accent": "#34d399",
+        # Новогоднее оформление: снегопад и снежные шапки на карточках.
+        "new_year": False,
     },
     "updates": {
         # Репозиторий GitHub с релизами (приватный или публичный).

@@ -913,10 +913,16 @@ def _update_settings(app: App, body: dict) -> dict:
         if "palette" in body["ui"]:
             palette = str(body["ui"]["palette"] or "").strip().lower()
             if palette in {
-                "emerald", "ocean", "violet", "rose",
-                "amber", "sunset", "crimson", "slate",
+                "emerald", "ocean", "violet", "rose", "amber",
+                "sunset", "crimson", "slate", "custom",
             }:
                 app.config.patch_section("ui", {"palette": palette})
+        if "accent" in body["ui"]:
+            accent = str(body["ui"]["accent"] or "").strip()
+            if re.fullmatch(r"#[0-9a-fA-F]{6}", accent):
+                app.config.patch_section("ui", {"accent": accent.lower()})
+        if "new_year" in body["ui"]:
+            app.config.patch_section("ui", {"new_year": bool(body["ui"]["new_year"])})
     if "downloads" in body and isinstance(body["downloads"], dict):
         downloads = body["downloads"]
         patch = {}

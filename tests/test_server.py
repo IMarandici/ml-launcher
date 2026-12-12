@@ -237,6 +237,19 @@ class ServerTest(unittest.TestCase):
         _, boot = self.json("GET", "/api/bootstrap")
         self.assertEqual(boot["config"]["ui"]["palette"], "ocean")
 
+        status, data = self.json("POST", "/api/settings", {
+            "ui": {"palette": "custom", "accent": "#12AB34", "new_year": True},
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(data["config"]["ui"]["palette"], "custom")
+        self.assertEqual(data["config"]["ui"]["accent"], "#12ab34")
+        self.assertTrue(data["config"]["ui"]["new_year"])
+
+        # Некорректный HEX не заменяет сохранённый цвет.
+        self.json("POST", "/api/settings", {"ui": {"accent": "red"}})
+        _, boot = self.json("GET", "/api/bootstrap")
+        self.assertEqual(boot["config"]["ui"]["accent"], "#12ab34")
+
     def test_pack_details_route(self):
         self.app.mods.pack_details = lambda provider, project_id: {
             "provider": provider, "id": project_id, "name": "Pack",

@@ -125,8 +125,142 @@ const PALETTES = [
   },
 ];
 
-function applyPalette(id) {
-  const palette = PALETTES.find((item) => item.id === id) || PALETTES[0];
+function normalizeHex(value) {
+  let text = String(value || "").trim().replace(/^#/, "");
+  if (/^[0-9a-f]{3}$/i.test(text)) {
+    text = text.split("").map((char) => char + char).join("");
+  }
+  if (!/^[0-9a-f]{6}$/i.test(text)) return "";
+  return `#${text.toLowerCase()}`;
+}
+
+function hexToRgb(hex) {
+  const value = normalizeHex(hex) || "#34d399";
+  return {
+    r: parseInt(value.slice(1, 3), 16),
+    g: parseInt(value.slice(3, 5), 16),
+    b: parseInt(value.slice(5, 7), 16),
+  };
+}
+
+function rgbToHex(r, g, b) {
+  const part = (value) => Math.max(0, Math.min(255, Math.round(value)))
+    .toString(16).padStart(2, "0");
+  return `#${part(r)}${part(g)}${part(b)}`;
+}
+
+function rgbToHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h;
+  if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+  else if (max === g) h = ((b - r) / d + 2) / 6;
+  else h = ((r - g) / d + 4) / 6;
+  return [h * 360, s, l];
+}
+
+function hslToRgb(h, s, l) {
+  h = ((h % 360) + 360) % 360 / 360;
+  if (s === 0) return { r: l * 255, g: l * 255, b: l * 255 };
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const channel = (t) => {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  return {
+    r: channel(h + 1 / 3) * 255,
+    g: channel(h) * 255,
+    b: channel(h - 1 / 3) * 255,
+  };
+}
+
+function hslToHex(h, s, l) {
+  const rgb = hslToRgb(h, s, l);
+  return rgbToHex(rgb.r, rgb.g, rgb.b);
+}
+
+function rgbToHsv(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  let h = 0;
+  if (d !== 0) {
+    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+    else if (max === g) h = ((b - r) / d + 2) / 6;
+    else h = ((r - g) / d + 4) / 6;
+  }
+  return [h * 360, max === 0 ? 0 : d / max, max];
+}
+
+function hsvToRgb(h, s, v) {
+  h = ((h % 360) + 360) % 360 / 60;
+  const c = v * s;
+  const x = c * (1 - Math.abs((h % 2) - 1));
+  const m = v - c;
+  const sector = Math.floor(h) % 6;
+  const table = [
+    [c, x, 0], [x, c, 0], [0, c, x],
+    [0, x, c], [x, 0, c], [c, 0, x],
+  ][sector];
+  return {
+    r: (table[0] + m) * 255,
+    g: (table[1] + m) * 255,
+    b: (table[2] + m) * 255,
+  };
+}
+
+function hsvToHex(h, s, v) {
+  const rgb = hsvToRgb(h, s, v);
+  return rgbToHex(rgb.r, rgb.g, rgb.b);
+}
+
+function derivePalette(hex) {
+  const accent = normalizeHex(hex) || "#34d399";
+  const { r, g, b } = hexToRgb(accent);
+  const [h, s, l] = rgbToHsl(r, g, b);
+  const strong = hslToHex(h, Math.min(1, s + 0.06), Math.max(0, l - 0.08));
+  const light = hslToHex(h, Math.max(0, s - 0.06), Math.min(1, l + 0.14));
+  const dark = hslToHex(h, Math.min(1, s + 0.04), Math.max(0, l - 0.18));
+  const glow = hslToHex(h + 55, Math.min(1, Math.max(0.4, s - 0.05)),
+    Math.min(0.7, Math.max(0.35, l + 0.05)));
+  const rgbText = (value) => {
+    const color = hexToRgb(value);
+    return `${color.r}, ${color.g}, ${color.b}`;
+  };
+  const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  return {
+    id: "custom",
+    accent,
+    strong,
+    light,
+    dark,
+    ink: luminance > 0.62 ? "#06130f" : "#f8fafc",
+    rgb: `${r}, ${g}, ${b}`,
+    strongRgb: rgbText(strong),
+    lightRgb: rgbText(light),
+    glow: rgbText(glow),
+  };
+}
+
+function paletteFromUi(ui = {}) {
+  if (ui.palette === "custom" && normalizeHex(ui.accent)) {
+    return derivePalette(ui.accent);
+  }
+  return PALETTES.find((item) => item.id === ui.palette) || PALETTES[0];
+}
+
+function applyPaletteObject(palette) {
   const root = document.documentElement;
   root.dataset.paletteId = palette.id;
   root.style.setProperty("--accent", palette.accent);
@@ -138,6 +272,10 @@ function applyPalette(id) {
   root.style.setProperty("--accent-strong-rgb", palette.strongRgb);
   root.style.setProperty("--accent-light-rgb", palette.lightRgb);
   root.style.setProperty("--glow-rgb", palette.glow);
+}
+
+function applyPalette(id) {
+  applyPaletteObject(PALETTES.find((item) => item.id === id) || PALETTES[0]);
 }
 
 /* ================================================================== utils */
@@ -2174,6 +2312,232 @@ function mirrorLabel(item) {
   return translated === key ? (item.name || item.url) : translated;
 }
 
+function initColorPicker(host, initialHex) {
+  const canvas = qs("#colorWheel", host);
+  if (!canvas) return;
+  const hexInput = qs("#colorHex", host);
+  const preview = qs("#colorPreview", host);
+  const ranges = {};
+  const outputs = {};
+  qsa("[data-color-channel]", host).forEach((input) => {
+    ranges[input.dataset.colorChannel] = input;
+  });
+  qsa("[data-color-value]", host).forEach((node) => {
+    outputs[node.dataset.colorValue] = node;
+  });
+  const presets = qsa("[data-palette]", host);
+  const ui = () => (S.boot.config && S.boot.config.ui) || {};
+  let paletteId = ui().palette || "emerald";
+  let hex = normalizeHex(initialHex) || PALETTES[0].accent;
+  let rgb = hexToRgb(hex);
+  let [h, s, v] = rgbToHsv(rgb.r, rgb.g, rgb.b);
+
+  const size = 190;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.round(size * dpr);
+  canvas.height = Math.round(size * dpr);
+  canvas.style.width = `${size}px`;
+  canvas.style.height = `${size}px`;
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const cx = size / 2;
+  const cy = size / 2;
+  const outerR = size / 2 - 5;
+  const innerR = outerR - 22;
+  const diamondR = innerR - 11;
+  const halfSide = diamondR / Math.SQRT2;
+
+  const marker = (x, y, radius) => {
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x, y, radius - 2, 0, Math.PI * 2);
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  };
+
+  const draw = () => {
+    ctx.clearRect(0, 0, size, size);
+    for (let deg = 0; deg < 360; deg += 2) {
+      const from = (deg - 0.8) * Math.PI / 180;
+      const to = (deg + 2.8) * Math.PI / 180;
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR, from, to);
+      ctx.arc(cx, cy, innerR, to, from, true);
+      ctx.closePath();
+      ctx.fillStyle = hslToHex(deg, 1, 0.5);
+      ctx.fill();
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - diamondR);
+    ctx.lineTo(cx + diamondR, cy);
+    ctx.lineTo(cx, cy + diamondR);
+    ctx.lineTo(cx - diamondR, cy);
+    ctx.closePath();
+    ctx.clip();
+    const horizontal = ctx.createLinearGradient(cx - diamondR, cy, cx + diamondR, cy);
+    horizontal.addColorStop(0, "#ffffff");
+    horizontal.addColorStop(1, hslToHex(h, 1, 0.5));
+    ctx.fillStyle = horizontal;
+    ctx.fillRect(cx - diamondR, cy - diamondR, diamondR * 2, diamondR * 2);
+    const vertical = ctx.createLinearGradient(cx, cy - diamondR, cx, cy + diamondR);
+    vertical.addColorStop(0, "rgba(0, 0, 0, 0)");
+    vertical.addColorStop(1, "#000000");
+    ctx.fillStyle = vertical;
+    ctx.fillRect(cx - diamondR, cy - diamondR, diamondR * 2, diamondR * 2);
+    ctx.restore();
+
+    const angle = h * Math.PI / 180;
+    const ringRadius = (outerR + innerR) / 2;
+    marker(cx + Math.cos(angle) * ringRadius, cy + Math.sin(angle) * ringRadius, 8);
+    const localX = halfSide * (2 * s - 1);
+    const localY = halfSide * (1 - 2 * v);
+    marker(
+      cx + (localX - localY) / Math.SQRT2,
+      cy + (localX + localY) / Math.SQRT2,
+      7,
+    );
+  };
+
+  const persist = () => {
+    const values = ui();
+    api("/api/settings", {
+      method: "POST",
+      body: { ui: { palette: values.palette, accent: values.accent } },
+    }).catch((err) => toast("error", t("common.error"), err.message));
+  };
+
+  const sync = () => {
+    if (preview) preview.style.setProperty("--preview", hex);
+    if (hexInput && document.activeElement !== hexInput) hexInput.value = hex;
+    Object.entries(ranges).forEach(([channel, input]) => {
+      input.value = String(rgb[channel]);
+      if (outputs[channel]) outputs[channel].textContent = String(rgb[channel]);
+    });
+    presets.forEach((btn) => {
+      btn.classList.toggle("active", paletteId !== "custom" && btn.dataset.palette === paletteId);
+    });
+  };
+
+  const updateColor = (value, save = false) => {
+    const parsed = normalizeHex(value);
+    if (!parsed) return false;
+    hex = parsed;
+    rgb = hexToRgb(hex);
+    [h, s, v] = rgbToHsv(rgb.r, rgb.g, rgb.b);
+    S.boot.config = {
+      ...(S.boot.config || {}),
+      ui: { ...ui(), palette: paletteId, accent: hex },
+    };
+    applyTheme();
+    sync();
+    draw();
+    if (save) persist();
+    return true;
+  };
+
+  const point = (event) => {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (event.clientX - rect.left) * size / rect.width,
+      y: (event.clientY - rect.top) * size / rect.height,
+    };
+  };
+
+  const pick = (x, y) => {
+    const dx = x - cx;
+    const dy = y - cy;
+    const distance = Math.hypot(dx, dy);
+    if (distance >= innerR - 2 && distance <= outerR + 6) {
+      h = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+    } else if (Math.abs(dx) + Math.abs(dy) <= diamondR + 5) {
+      const rotatedX = (dx + dy) / Math.SQRT2;
+      const rotatedY = (dy - dx) / Math.SQRT2;
+      const xClamped = Math.max(-halfSide, Math.min(halfSide, rotatedX));
+      const yClamped = Math.max(-halfSide, Math.min(halfSide, rotatedY));
+      s = (xClamped + halfSide) / (2 * halfSide);
+      v = (halfSide - yClamped) / (2 * halfSide);
+    } else {
+      return false;
+    }
+    paletteId = "custom";
+    updateColor(hsvToHex(h, s, v));
+    return true;
+  };
+
+  let dragging = false;
+  canvas.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    const { x, y } = point(event);
+    dragging = pick(x, y);
+    if (dragging) {
+      try { canvas.setPointerCapture(event.pointerId); } catch (err) { /* ignore */ }
+    }
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (!dragging) return;
+    const { x, y } = point(event);
+    pick(x, y);
+  });
+  const endDrag = (event) => {
+    if (!dragging) return;
+    dragging = false;
+    try {
+      if (canvas.hasPointerCapture(event.pointerId)) {
+        canvas.releasePointerCapture(event.pointerId);
+      }
+    } catch (err) { /* ignore */ }
+    persist();
+  };
+  canvas.addEventListener("pointerup", endDrag);
+  canvas.addEventListener("pointercancel", endDrag);
+
+  Object.entries(ranges).forEach(([channel, input]) => {
+    input.addEventListener("input", () => {
+      paletteId = "custom";
+      const next = {
+        r: Number(ranges.r.value),
+        g: Number(ranges.g.value),
+        b: Number(ranges.b.value),
+      };
+      updateColor(rgbToHex(next.r, next.g, next.b));
+    });
+    input.addEventListener("change", persist);
+  });
+
+  hexInput?.addEventListener("change", () => {
+    paletteId = "custom";
+    if (!updateColor(hexInput.value, true)) hexInput.value = hex;
+  });
+  hexInput?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      hexInput.blur();
+    }
+  });
+
+  presets.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const preset = PALETTES.find((item) => item.id === btn.dataset.palette);
+      if (!preset) return;
+      paletteId = preset.id;
+      updateColor(preset.accent, true);
+    });
+  });
+  el("colorReset")?.addEventListener("click", () => {
+    paletteId = "emerald";
+    updateColor(PALETTES[0].accent, true);
+  });
+
+  sync();
+  draw();
+}
+
 function renderSettings(host) {
   const config = (S.boot && S.boot.config) || {};
   const memory = config.memory || {};
@@ -2183,6 +2547,11 @@ function renderSettings(host) {
   const updates = config.updates || {};
   const ui = config.ui || {};
   const activePalette = ui.palette || "emerald";
+  const activePreset = PALETTES.find((item) => item.id === activePalette);
+  const accentHex = activePalette === "custom"
+    ? (normalizeHex(ui.accent) || PALETTES[0].accent)
+    : (activePreset || PALETTES[0]).accent;
+  const accentRgb = hexToRgb(accentHex);
   const updateInfo = (S.boot && S.boot.update) || {};
   const mirrors = (S.boot && S.boot.mirrors) || [];
   const configuredMirror = normalizeMirror(
@@ -2231,14 +2600,37 @@ function renderSettings(host) {
           </div>
           <p class="hint" style="margin-top:8px">${esc(t("settings.theme_hint"))}</p>
           <div class="field" style="margin-top:12px">
-            <label>${esc(t("settings.palette"))}</label>
-            <div class="palette-grid" id="paletteSwitch">
-              ${PALETTES.map((item) => `
-                <button type="button" class="palette-swatch ${activePalette === item.id ? "active" : ""}"
-                  data-palette="${item.id}" title="${esc(t(`settings.palette.${item.id}`))}"
-                  style="--swatch-a:${item.accent};--swatch-b:${item.strong}"></button>`).join("")}
+            <label>${esc(t("settings.color"))}</label>
+            <div class="color-picker">
+              <canvas id="colorWheel" class="color-wheel" width="380" height="380"
+                aria-label="${esc(t("settings.color_wheel"))}"></canvas>
+              <div class="color-picker-controls">
+                <div class="color-preview-row">
+                  <span class="color-preview" id="colorPreview" style="--preview:${accentHex}"></span>
+                  <input class="input color-hex" id="colorHex" maxlength="7" spellcheck="false" value="${accentHex}">
+                </div>
+                <div class="color-sliders">
+                  ${[["r", accentRgb.r], ["g", accentRgb.g], ["b", accentRgb.b]].map(([channel, value]) => `
+                    <label class="color-slider">
+                      <span>${channel.toUpperCase()}</span>
+                      <input type="range" min="0" max="255" value="${value}" data-color-channel="${channel}">
+                      <b data-color-value="${channel}">${value}</b>
+                    </label>`).join("")}
+                </div>
+                <div class="palette-grid" id="paletteSwitch">
+                  ${PALETTES.map((item) => `
+                    <button type="button" class="palette-swatch ${activePalette === item.id ? "active" : ""}"
+                      data-palette="${item.id}" title="${esc(t(`settings.palette.${item.id}`))}"
+                      style="--swatch-a:${item.accent};--swatch-b:${item.strong}"></button>`).join("")}
+                </div>
+                <button type="button" class="link-btn" id="colorReset">${esc(t("settings.color_reset"))}</button>
+              </div>
             </div>
             <p class="hint" style="margin-top:8px">${esc(t("settings.palette_hint"))}</p>
+          </div>
+          <div class="field" style="margin-top:12px">
+            <label class="check"><input type="checkbox" id="newYearToggle" ${ui.new_year ? "checked" : ""}> ${esc(t("settings.new_year"))}</label>
+            <div class="hint">${esc(t("settings.new_year_hint"))}</div>
           </div>
         </div>
 
@@ -2418,21 +2810,19 @@ function renderSettings(host) {
       }
     });
   });
-  qsa("[data-palette]", host).forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const palette = btn.dataset.palette;
-      S.boot.config = {
-        ...(S.boot.config || {}),
-        ui: { ...((S.boot.config && S.boot.config.ui) || {}), palette },
-      };
-      applyTheme();
-      qsa("[data-palette]", host).forEach((item) => item.classList.toggle("active", item === btn));
-      try {
-        await api("/api/settings", { method: "POST", body: { ui: { palette } } });
-      } catch (err) {
-        toast("error", t("common.error"), err.message);
-      }
-    });
+  initColorPicker(host, accentHex);
+  el("newYearToggle")?.addEventListener("change", async (event) => {
+    const enabled = event.target.checked;
+    S.boot.config = {
+      ...(S.boot.config || {}),
+      ui: { ...((S.boot.config && S.boot.config.ui) || {}), new_year: enabled },
+    };
+    applyTheme();
+    try {
+      await api("/api/settings", { method: "POST", body: { ui: { new_year: enabled } } });
+    } catch (err) {
+      toast("error", t("common.error"), err.message);
+    }
   });
   el("checkUpdateBtn")?.addEventListener("click", () => checkForUpdates(true));
   el("downloadUpdateBtn")?.addEventListener("click", downloadUpdate);
@@ -3108,7 +3498,91 @@ async function loadExports() {
 function applyTheme() {
   const ui = (S.boot && S.boot.config && S.boot.config.ui) || {};
   document.documentElement.dataset.theme = ui.glass ? "glass" : "classic";
-  applyPalette(ui.palette || "emerald");
+  applyPaletteObject(paletteFromUi(ui));
+  applyNewYear(!!ui.new_year);
+}
+
+let snowState = null;
+
+function applyNewYear(enabled) {
+  const root = document.documentElement;
+  root.dataset.newYear = enabled ? "true" : "false";
+  if (enabled && !snowState) startSnowfall();
+  if (!enabled && snowState) stopSnowfall();
+}
+
+function startSnowfall() {
+  if (snowState) return;
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    return;
+  }
+  const canvas = document.createElement("canvas");
+  canvas.id = "snowfall";
+  canvas.setAttribute("aria-hidden", "true");
+  document.body.appendChild(canvas);
+  const ctx = canvas.getContext("2d");
+  let active = true;
+  let width = 0;
+  let height = 0;
+  let flakes = [];
+
+  const makeFlake = (initial) => ({
+    x: Math.random() * width,
+    y: initial ? Math.random() * height : -8,
+    radius: 1 + Math.random() * 2.2,
+    speed: 0.35 + Math.random() * 1.1,
+    drift: -0.45 + Math.random() * 0.9,
+    phase: Math.random() * Math.PI * 2,
+  });
+
+  const resize = () => {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    width = window.innerWidth;
+    height = window.innerHeight;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const count = Math.max(28, Math.min(95, Math.round(width / 30)));
+    flakes = Array.from({ length: count }, () => makeFlake(true));
+  };
+
+  const frame = (time) => {
+    if (!active) return;
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.82)";
+    flakes.forEach((flake) => {
+      flake.y += flake.speed;
+      flake.x += flake.drift + Math.sin(time / 1900 + flake.phase) * 0.3;
+      if (flake.y > height + 10) Object.assign(flake, makeFlake(false));
+      if (flake.x < -12) flake.x = width + 12;
+      if (flake.x > width + 12) flake.x = -12;
+      ctx.beginPath();
+      ctx.arc(flake.x, flake.y, flake.radius, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    snowState.raf = requestAnimationFrame(frame);
+  };
+
+  resize();
+  window.addEventListener("resize", resize);
+  snowState = {
+    canvas,
+    raf: requestAnimationFrame(frame),
+    stop() {
+      active = false;
+      cancelAnimationFrame(this.raf);
+      window.removeEventListener("resize", resize);
+      canvas.remove();
+    },
+  };
+}
+
+function stopSnowfall() {
+  if (!snowState) return;
+  snowState.stop();
+  snowState = null;
 }
 
 function applyLanguage(lang, translations, languages) {
