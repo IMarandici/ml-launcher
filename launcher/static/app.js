@@ -2229,15 +2229,20 @@ function openSkinEditor(account) {
     const active = capes.find((cape) => cape.active);
     capeSelection = active ? active.id : "";
     capeBox.innerHTML = `
-      <button type="button" class="cape-option ${active ? "" : "active"}" data-cape-id="">
-        <span class="cape-none">${svg("x", 18)}</span>
-        <span>${esc(t("accounts.cape_none"))}</span>
+      <button type="button" class="cape-option ${active ? "" : "active"}" data-cape-id=""
+        title="${esc(t("accounts.cape_none"))}" aria-label="${esc(t("accounts.cape_none"))}">
+        <span class="cape-thumb none">${svg("x", 16)}<span>${esc(t("accounts.cape_none"))}</span></span>
       </button>
-      ${capes.map((cape) => `
-        <button type="button" class="cape-option ${cape.active ? "active" : ""}" data-cape-id="${esc(cape.id)}">
-          ${cape.url ? `<img src="${esc(cape.url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}
-          <span>${esc(cape.alias || cape.id)}</span>
-        </button>`).join("")}`;
+      ${capes.map((cape) => {
+        const name = cape.alias || cape.id;
+        return `
+          <button type="button" class="cape-option ${cape.active ? "active" : ""}" data-cape-id="${esc(cape.id)}"
+            title="${esc(name)}" aria-label="${esc(name)}">
+            ${cape.url
+              ? `<span class="cape-thumb" style="background-image:url('${esc(cape.url)}')"></span>`
+              : `<span class="cape-thumb none">${svg("x", 16)}</span>`}
+          </button>`;
+      }).join("")}`;
     if (!capes.length) {
       capeBox.insertAdjacentHTML("beforeend", `<p class="hint" style="grid-column:1/-1">${esc(t("accounts.cape_empty"))}</p>`);
     }
