@@ -101,6 +101,15 @@ class ServerTest(unittest.TestCase):
         self.assertIn("background-repeat: no-repeat", text)
         self.assertIn("background-attachment: fixed", text)
 
+    def test_static_vendor_markdown_libs(self):
+        for name in ("marked.min.js", "purify.min.js"):
+            status, raw, _ = self.request("GET", f"/static/vendor/{name}")
+            self.assertEqual(status, 200)
+            self.assertGreater(len(raw), 1000)
+        index = self.request("GET", "/")[1]
+        self.assertIn(b"marked.min.js", index)
+        self.assertIn(b"purify.min.js", index)
+
     def test_static_js_has_utf8_glyphs(self):
         status, raw, headers = self.request("GET", "/static/app.js")
         self.assertEqual(status, 200)

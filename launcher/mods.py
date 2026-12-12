@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import urllib.parse
 from pathlib import Path
 from typing import Any
@@ -29,19 +28,6 @@ class ModError(RuntimeError):
 def normalize_type(kind: str) -> str:
     kind = str(kind or "mod").lower()
     return kind if kind in FOLDERS else "mod"
-
-
-def plain_markdown(text: str) -> str:
-    """Убирает разметку Markdown, чтобы описание читалось как обычный текст."""
-    value = str(text or "")
-    value = re.sub(r"^\s*\[[^\]]+\]:\s*\S+.*$", "", value, flags=re.MULTILINE)
-    value = re.sub(r"!\[([^\]]*)\]\([^)]+\)", r"\1", value)
-    value = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", value)
-    value = re.sub(r"\[([^\]]+)\]\[[^\]]*\]", r"\1", value)
-    value = re.sub(r"^#{1,6}\s*", "", value, flags=re.MULTILINE)
-    value = value.replace("**", "").replace("__", "").replace("`", "")
-    value = re.sub(r"\n{3,}", "\n\n", value)
-    return value.strip()
 
 
 class ModService:
@@ -142,9 +128,7 @@ class ModService:
                 "name": str(data.get("title") or ""),
                 "icon": str(data.get("icon_url") or ""),
                 "summary": str(data.get("description") or ""),
-                "description": plain_markdown(
-                    str(data.get("body") or data.get("description") or "")
-                )[:12000],
+                "description": str(data.get("body") or data.get("description") or "")[:20000],
                 "downloads": data.get("downloads", 0),
                 "follows": data.get("followers", 0),
                 "categories": data.get("categories") or [],
@@ -175,8 +159,7 @@ class ModService:
                 ) or {}
                 html = str(raw.get("data") or "")
                 if html:
-                    text = re.sub(r"<[^>]+>", " ", html)
-                    description = re.sub(r"\s+", " ", text).strip()
+                    description = html[:20000]
             except Exception:  # noqa: BLE001
                 pass
             gallery = [

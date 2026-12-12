@@ -79,8 +79,32 @@ function svg(name, size = 18) {
 }
 
 /* ================================================================== utils */
-async function copyText(text) {
-  const value = String(text || "");
+/* Описание сборок: Markdown + безопасный HTML (marked + DOMPurify). */
+if (window.DOMPurify) {
+  window.DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+    if (node.tagName === "A") {
+      node.setAttribute("target", "_blank");
+      node.setAttribute("rel", "noreferrer noopener");
+    }
+  });
+}
+
+function renderDescription(text) {
+  const raw = String(text || "").trim();
+  if (!raw) return "";
+  if (window.marked && window.DOMPurify) {
+    try {
+      const html = window.marked.parse(raw, { gfm: true, breaks: false, async: false });
+      return window.DOMPurify.sanitize(html, {
+        FORBID_TAGS: ["iframe", "script", "style", "form", "input", "button", "object", "embed"],
+        FORBID_ATTR: ["style", "onerror", "onload", "srcdoc"],
+      });
+    } catch (err) { /* ниже — безопасный текстовый фолбэк */ }
+  }
+  return `<div class="plain">${esc(raw)}</div>`;
+}
+
+async function copyText(text) {  const value = String(text || "");
   if (!value) return false;
   try {
     await navigator.clipboard.writeText(value);
@@ -2432,7 +2456,7 @@ function renderPackDetailBody(pack) {
   ).join("");
   box.innerHTML = `
     ${pack.description
-      ? `<div class="pack-description">${esc(pack.description)}</div>`
+      ? `<div class="pack-description">${renderDescription(pack.description)}</div>`
       : `<p class="hint">${esc(t("packs.no_description"))}</p>`}
     ${rows.length ? `<div class="pack-meta">${rows.join("")}</div>` : ""}
     ${gallery ? `<div class="pack-gallery">${gallery}</div>` : ""}
