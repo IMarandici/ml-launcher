@@ -876,7 +876,7 @@ img { max-width: 100%; }
 .cape-thumb img {
   position: absolute;
   left: -10%;
-  top: 0;
+  top: -6.25%;
   width: 640%;
   height: 200%;
   max-width: none;
