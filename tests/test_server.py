@@ -203,6 +203,17 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertFalse(data["config"]["ui"]["glass"])
 
+    def test_pack_details_route(self):
+        self.app.mods.pack_details = lambda provider, project_id: {
+            "provider": provider, "id": project_id, "name": "Pack",
+        }
+        status, data = self.json("GET", "/api/packs/modrinth/abc")
+        self.assertEqual(status, 200)
+        self.assertEqual(data["pack"]["name"], "Pack")
+
+        status, data = self.json("GET", "/api/packs/unknown/abc")
+        self.assertEqual(status, 400)
+
     def test_language_switch_is_persisted(self):
         status, data = self.json("POST", "/api/settings/language", {"language": "en"})
         self.assertEqual(status, 200)

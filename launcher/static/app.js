@@ -24,6 +24,7 @@ const S = {
     hits: [],
     total: 0,
     loading: false,
+    map: new Map(),
   },
   dismissed: new Set(),
   dockMinimized: false,
@@ -2261,7 +2262,7 @@ function renderPackResults() {
     return `<p class="muted" style="font-size:12.5px">${esc(t("backups.catalog_empty"))}</p>`;
   }
   return `<div class="result-list">${S.packs.hits.map((item) => `
-    <div class="mod-card">
+    <div class="mod-card" data-open-pack="${esc(item.provider + ":" + item.id)}">
       <div class="mod-icon">${item.icon ? `<img src="${esc(item.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : svg("package", 22)}</div>
       <div class="mod-body">
         <div class="mod-title">${esc(item.name)} <span class="badge">${esc(item.provider === "modrinth" ? "Modrinth" : "CurseForge")}</span></div>
@@ -2286,8 +2287,16 @@ function paintPackResults() {
   const box = el("packResults");
   if (!box) return;
   box.innerHTML = renderPackResults();
+  S.packs.map = new Map(S.packs.hits.map((item) => [`${item.provider}:${item.id}`, item]));
   qsa("[data-install-pack]", box).forEach((btn) => {
     btn.addEventListener("click", () => installPack(btn));
+  });
+  qsa("[data-open-pack]", box).forEach((card) => {
+    card.addEventListener("click", (event) => {
+      if (event.target.closest("[data-install-pack]")) return;
+      const item = S.packs.map.get(card.dataset.openPack);
+      if (item) openPackDetails(item);
+    });
   });
 }
 
@@ -2322,7 +2331,7 @@ async function searchPacks() {
 }
 
 async function installPack(btn) {
-  if (S.importBusy) return;
+  if (S.importBusy) return false;
   S.importBusy = true;
   btn.disabled = true;
   try {
@@ -2341,12 +2350,93 @@ async function installPack(btn) {
     }
     trackTask(data.task);
     toast("success", t("backups.pack_started"));
+    return true;
   } catch (err) {
     toast("error", t("common.error"), err.message);
+    return false;
   } finally {
     S.importBusy = false;
     btn.disabled = false;
   }
+}
+
+async function openPackDetails(item) {
+  const provider = item.provider;
+  const projectId = item.id;
+  const title = item.name || t("backups.catalog");
+  const root = openModal({
+    title,
+    wide: true,
+    body: `
+      <div class="pack-detail-head">
+        <div class="mod-icon">${item.icon ? `<img src="${esc(item.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : svg("package", 22)}</div>
+        <div style="min-width:0">
+          <h3>${esc(title)}</h3>
+          <div class="pack-badges">
+            <span class="badge">${esc(provider === "modrinth" ? "Modrinth" : "CurseForge")}</span>
+            <span class="badge">${Number(item.downloads || 0).toLocaleString()} ${esc(t("mods.downloads"))}</span>
+            ${(item.categories || []).slice(0, 4).map((category) => `<span class="badge">${esc(category)}</span>`).join("")}
+          </div>
+        </div>
+      </div>
+      <p class="hint">${esc(item.description || "")}</p>
+      <div id="packDetailBody" class="pack-detail-body"><span class="spin"></span> ${esc(t("common.loading"))}</div>`,
+    footer: `
+      <button class="btn" data-modal-close>${esc(t("common.close"))}</button>
+      <button class="btn btn-primary" data-pack-detail-install
+        data-pack-provider="${esc(provider)}"
+        data-install-pack="${esc(projectId)}"
+        data-file-id="${esc(item.file_id || "")}"
+        data-slug="${esc(item.slug || "")}">${svg("download", 16)} ${esc(t("backups.install_pack"))}</button>`,
+  });
+  root.querySelector("[data-pack-detail-install]")?.addEventListener("click", async (event) => {
+    const ok = await installPack(event.currentTarget);
+    if (ok) closeModal();
+  });
+
+  try {
+    const data = await api(`/api/packs/${encodeURIComponent(provider)}/${encodeURIComponent(projectId)}`);
+    renderPackDetailBody(data.pack || {});
+  } catch (err) {
+    const box = el("packDetailBody");
+    if (box) box.innerHTML = `<span class="badge red">${esc(err.message)}</span>`;
+  }
+}
+
+function renderPackDetailBody(pack) {
+  const box = el("packDetailBody");
+  if (!box) return;
+  const rows = [];
+  if ((pack.game_versions || []).length) {
+    rows.push(`<div class="kv"><span>${esc(t("packs.mc_versions"))}</span><span>${esc((pack.game_versions || []).slice(0, 8).join(", "))}</span></div>`);
+  }
+  if ((pack.loaders || []).length) {
+    rows.push(`<div class="kv"><span>${esc(t("packs.loaders"))}</span><span>${esc((pack.loaders || []).join(", "))}</span></div>`);
+  }
+  if (pack.license) {
+    rows.push(`<div class="kv"><span>${esc(t("packs.license"))}</span><span>${esc(pack.license)}</span></div>`);
+  }
+  if (pack.updated) {
+    rows.push(`<div class="kv"><span>${esc(t("packs.updated"))}</span><span>${esc(String(pack.updated).slice(0, 10))}</span></div>`);
+  }
+  const links = pack.links || {};
+  const linkButtons = [
+    ["website", t("packs.website")],
+    ["source", t("packs.source")],
+    ["issues", t("packs.issues")],
+  ].filter(([key]) => links[key]).map(([key, label]) =>
+    `<a class="btn btn-sm" href="${esc(links[key])}" target="_blank" rel="noreferrer">${svg("external", 13)} ${esc(label)}</a>`
+  ).join("");
+  const gallery = (pack.gallery || []).slice(0, 6).map((image) =>
+    `<a href="${esc(image.url)}" target="_blank" rel="noreferrer"><img src="${esc(image.url)}" alt="${esc(image.title || "")}" loading="lazy" referrerpolicy="no-referrer"></a>`
+  ).join("");
+  box.innerHTML = `
+    ${pack.description
+      ? `<div class="pack-description">${esc(pack.description)}</div>`
+      : `<p class="hint">${esc(t("packs.no_description"))}</p>`}
+    ${rows.length ? `<div class="pack-meta">${rows.join("")}</div>` : ""}
+    ${gallery ? `<div class="pack-gallery">${gallery}</div>` : ""}
+    ${linkButtons ? `<div class="pack-links">${linkButtons}</div>` : ""}`;
 }
 
 async function loadExports() {

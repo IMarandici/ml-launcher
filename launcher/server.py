@@ -18,6 +18,7 @@ from typing import Any, Callable
 from .app import App
 from .archive import ArchiveError
 from .net import DEFAULT_MIRROR
+from .mods import ModError
 from .tasks import TaskCancelled, TaskSlice
 from .updates import UpdateError
 from .util import parse_size, read_json, safe_filename
@@ -436,6 +437,18 @@ def dispatch(h: "BaseHTTPRequestHandler", state: ServerState, method: str,
                                    offset=offset, limit=limit)
         except Exception as exc:  # noqa: BLE001
             raise ApiError(str(exc), 502) from exc
+
+    if len(parts) == 3 and parts[0] == "packs" and method == "GET":
+        provider = parts[1].lower()
+        project_id = parts[2]
+        if provider not in ("modrinth", "curseforge"):
+            raise ApiError("Неизвестный источник", 400)
+        try:
+            return {"pack": app.mods.pack_details(provider, project_id)}
+        except ModError as exc:
+            raise ApiError(str(exc), 400) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise ApiError(f"Не удалось получить сборку: {exc}", 502) from exc
 
     # ------------------------------------------------------------- accounts
     if parts == ["accounts"] and method == "GET":

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import urllib.parse
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,19 @@ class ModError(RuntimeError):
 def normalize_type(kind: str) -> str:
     kind = str(kind or "mod").lower()
     return kind if kind in FOLDERS else "mod"
+
+
+def plain_markdown(text: str) -> str:
+    """Убирает разметку Markdown, чтобы описание читалось как обычный текст."""
+    value = str(text or "")
+    value = re.sub(r"^\s*\[[^\]]+\]:\s*\S+.*$", "", value, flags=re.MULTILINE)
+    value = re.sub(r"!\[([^\]]*)\]\([^)]+\)", r"\1", value)
+    value = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", value)
+    value = re.sub(r"\[([^\]]+)\]\[[^\]]*\]", r"\1", value)
+    value = re.sub(r"^#{1,6}\s*", "", value, flags=re.MULTILINE)
+    value = value.replace("**", "").replace("__", "").replace("`", "")
+    value = re.sub(r"\n{3,}", "\n\n", value)
+    return value.strip()
 
 
 class ModService:
@@ -102,6 +116,112 @@ class ModService:
                 "versions": (item.get("versions") or [])[:8],
             })
         return {"provider": "modrinth", "total": data.get("total_hits", len(hits)), "hits": hits}
+
+    def pack_details(self, provider: str, project_id: str) -> dict[str, Any]:
+        """Подробности модпака для карточки в каталоге сборок."""
+        provider = (provider or "").lower()
+        project_id = str(project_id or "").strip()
+        if not project_id:
+            raise ModError("Не указана сборка")
+        if provider == "modrinth":
+            data = self.app.http.get_json(
+                f"{MODRINTH_API}/project/{urllib.parse.quote(project_id, safe='')}"
+            ) or {}
+            if not isinstance(data, dict):
+                raise ModError("Modrinth вернул некорректные данные")
+            gallery = [
+                {"url": str(item.get("url")), "title": str(item.get("title") or "")}
+                for item in data.get("gallery") or []
+                if isinstance(item, dict) and item.get("url")
+            ]
+            slug = str(data.get("slug") or "")
+            return {
+                "provider": "modrinth",
+                "id": str(data.get("id") or project_id),
+                "slug": slug,
+                "name": str(data.get("title") or ""),
+                "icon": str(data.get("icon_url") or ""),
+                "summary": str(data.get("description") or ""),
+                "description": plain_markdown(
+                    str(data.get("body") or data.get("description") or "")
+                )[:12000],
+                "downloads": data.get("downloads", 0),
+                "follows": data.get("followers", 0),
+                "categories": data.get("categories") or [],
+                "game_versions": (data.get("game_versions") or [])[:16],
+                "loaders": data.get("loaders") or [],
+                "license": str((data.get("license") or {}).get("name") or ""),
+                "published": str(data.get("published") or ""),
+                "updated": str(data.get("updated") or ""),
+                "links": {
+                    "website": f"https://modrinth.com/modpack/{slug}" if slug else "",
+                    "source": str(data.get("source_url") or ""),
+                    "issues": str(data.get("issues_url") or ""),
+                },
+                "gallery": gallery[:6],
+            }
+        if provider == "curseforge":
+            headers = self._cf_headers()
+            data = self.app.http.get_json(
+                f"{CURSEFORGE_API}/mods/{urllib.parse.quote(project_id, safe='')}",
+                headers=headers,
+            ) or {}
+            mod = (data.get("data") if isinstance(data, dict) else None) or {}
+            description = str(mod.get("summary") or "")
+            try:
+                raw = self.app.http.get_json(
+                    f"{CURSEFORGE_API}/mods/{urllib.parse.quote(project_id, safe='')}/description",
+                    headers=headers,
+                ) or {}
+                html = str(raw.get("data") or "")
+                if html:
+                    text = re.sub(r"<[^>]+>", " ", html)
+                    description = re.sub(r"\s+", " ", text).strip()
+            except Exception:  # noqa: BLE001
+                pass
+            gallery = [
+                {"url": str(item.get("thumbnailUrl") or item.get("url") or ""),
+                 "title": str(item.get("title") or "")}
+                for item in mod.get("screenshots") or []
+                if isinstance(item, dict) and (item.get("thumbnailUrl") or item.get("url"))
+            ]
+            versions: list[str] = []
+            loaders: list[str] = []
+            for entry in mod.get("latestFilesIndexes") or []:
+                if not isinstance(entry, dict):
+                    continue
+                version = str(entry.get("gameVersion") or "")
+                if version and version not in versions:
+                    versions.append(version)
+                loader = str(entry.get("modLoader") or "").strip().lower()
+                if loader and loader not in loaders:
+                    loaders.append(loader)
+            links = mod.get("links") or {}
+            return {
+                "provider": "curseforge",
+                "id": str(mod.get("id") or project_id),
+                "slug": str(mod.get("slug") or ""),
+                "name": str(mod.get("name") or ""),
+                "icon": str((mod.get("logo") or {}).get("thumbnailUrl") or ""),
+                "summary": str(mod.get("summary") or ""),
+                "description": description,
+                "downloads": mod.get("downloadCount", 0),
+                "follows": mod.get("thumbsUpCount", 0),
+                "categories": [str(c.get("name")) for c in mod.get("categories") or []
+                               if isinstance(c, dict) and c.get("name")],
+                "game_versions": versions[:16],
+                "loaders": loaders,
+                "license": "",
+                "published": str(mod.get("dateCreated") or ""),
+                "updated": str(mod.get("dateModified") or ""),
+                "links": {
+                    "website": str(links.get("websiteUrl") or ""),
+                    "source": str(links.get("sourceUrl") or ""),
+                    "issues": str(links.get("issuesUrl") or ""),
+                },
+                "gallery": gallery[:6],
+            }
+        raise ModError(f"Неизвестный источник: {provider}")
 
     def _cf_headers(self) -> dict[str, str]:
         key = str(self.app.config.get("curseforge_api_key") or "").strip()

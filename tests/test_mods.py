@@ -125,6 +125,35 @@ class ModrinthTest(unittest.TestCase):
         url, _ = self.app.http.json_calls[-1]
         self.assertIn("project_type%3Amodpack", url)
 
+    def test_pack_details_modrinth(self):
+        class DetailsHttp:
+            @staticmethod
+            def get_json(url, headers=None, timeout=None):
+                assert "/project/sodium" in url, url
+                return {
+                    "id": "AANobbMI", "slug": "sodium", "title": "Sodium",
+                    "description": "Fast renderer",
+                    "body": "# Sodium\nFast renderer",
+                    "icon_url": "https://cdn/i.png",
+                    "downloads": 100, "followers": 5,
+                    "categories": ["optimization"],
+                    "game_versions": ["1.20.1"], "loaders": ["fabric"],
+                    "license": {"name": "LGPL"},
+                    "published": "2024-01-01T00:00:00Z",
+                    "updated": "2026-01-01T00:00:00Z",
+                    "gallery": [{"url": "https://cdn/g.png", "title": "shot"}],
+                    "source_url": "https://github.com/x",
+                    "issues_url": "",
+                }
+
+        self.app.http = DetailsHttp()
+        pack = self.app.mods.pack_details("modrinth", "sodium")
+        self.assertEqual(pack["name"], "Sodium")
+        self.assertEqual(pack["game_versions"], ["1.20.1"])
+        self.assertEqual(pack["gallery"][0]["url"], "https://cdn/g.png")
+        self.assertEqual(pack["links"]["website"], "https://modrinth.com/modpack/sodium")
+        self.assertEqual(pack["license"], "LGPL")
+
     def test_install_picks_compatible_version_and_dependencies(self):
         entry = self.app.mods.install(
             self.profile["id"], "modrinth", "sodium", kind="mod",
@@ -221,6 +250,31 @@ class CurseForgeTest(unittest.TestCase):
         url, _ = self.app.http.json_calls[-1]
         self.assertIn("classId=4471", url)
         self.assertIn("provider", result["hits"][0])
+
+    def test_pack_details_curseforge(self):
+        self.app.config.set("curseforge_api_key", "key")
+
+        class CFHttp:
+            @staticmethod
+            def get_json(url, headers=None, timeout=None):
+                if url.endswith("/description"):
+                    return {"data": "<p>Hello <b>world</b></p>"}
+                return {"data": {
+                    "id": 1, "name": "Pack", "summary": "s", "downloadCount": 10,
+                    "logo": {"thumbnailUrl": "https://cdn/l.png"},
+                    "categories": [{"name": "Adventure"}],
+                    "latestFilesIndexes": [{"gameVersion": "1.20.1", "modLoader": "Forge"}],
+                    "links": {"websiteUrl": "https://cf/pack"},
+                    "screenshots": [{"thumbnailUrl": "https://cdn/s.png"}],
+                }}
+
+        self.app.http = CFHttp()
+        pack = self.app.mods.pack_details("curseforge", "1")
+        self.assertEqual(pack["name"], "Pack")
+        self.assertIn("Hello world", pack["description"])
+        self.assertEqual(pack["game_versions"], ["1.20.1"])
+        self.assertEqual(pack["links"]["website"], "https://cf/pack")
+        self.assertEqual(pack["gallery"][0]["url"], "https://cdn/s.png")
 
     def test_install_writes_file(self):
         self.app.config.set("curseforge_api_key", "key")
