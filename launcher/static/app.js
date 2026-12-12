@@ -3581,9 +3581,12 @@ function startSnowfall() {
     if (!active) return;
     ctx.clearRect(0, 0, width, height);
     drawBank(time);
+    const gust = Math.sin(time / 6000) * 0.55 + Math.sin(time / 1700) * 0.25;
     flakes.forEach((flake) => {
       flake.y += flake.speed;
-      flake.x += flake.drift + Math.sin(time / 2200 + flake.phase) * (0.15 + flake.depth * 0.35);
+      flake.x += flake.drift
+        + Math.sin(time / 2200 + flake.phase) * (0.15 + flake.depth * 0.35)
+        + gust * (0.2 + flake.depth * 0.7);
 
       const dx = flake.x - pointer.x;
       const dy = flake.y - pointer.y;
@@ -3631,6 +3634,17 @@ function stopSnowfall() {
   snowState.stop();
   snowState = null;
 }
+
+/* При клике по «окну» или кнопке снег соскальзывает и снова оседает. */
+document.addEventListener("pointerdown", (event) => {
+  if (document.documentElement.dataset.newYear !== "true") return;
+  const target = event.target.closest(
+    ".card, .mod-card, .profile-card, .btn-primary, .segmented, .nav-item.active"
+  );
+  if (!target || target.classList.contains("snow-shed")) return;
+  target.classList.add("snow-shed");
+  setTimeout(() => target.classList.remove("snow-shed"), 850);
+}, true);
 
 function applyLanguage(lang, translations, languages) {
   S.lang = lang;
