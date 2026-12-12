@@ -19,6 +19,15 @@
   --accent-strong-rgb: 16, 185, 129;
   --accent-light-rgb: 94, 234, 190;
   --glow-rgb: 139, 92, 246;
+  --accent-left: #34d399;
+  --accent-left-strong: #10b981;
+  --accent-left-light: #6ee7b7;
+  --accent-left-dark: #059669;
+  --accent-left-ink: #032019;
+  --accent-left-rgb: 52, 211, 153;
+  --accent-left-strong-rgb: 16, 185, 129;
+  --accent-left-light-rgb: 94, 234, 190;
+  --accent-left-glow-rgb: 139, 92, 246;
   --violet: #a78bfa;
   --danger: #f87171;
   --warning: #fbbf24;
@@ -39,7 +48,7 @@ body {
   margin: 0;
   background:
     radial-gradient(1200px 600px at 85% -10%, rgba(var(--accent-rgb), 0.10), transparent 60%),
-    radial-gradient(900px 500px at -10% 110%, rgba(var(--glow-rgb), 0.10), transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, rgba(var(--accent-left-rgb), 0.10), transparent 60%),
     var(--bg);
   /* Фон body растягивается на весь документ; без этих двух строк градиент
      повторялся на каждом экране при прокрутке. */
@@ -64,6 +73,15 @@ img { max-width: 100%; }
 .app { display: flex; min-height: 100vh; }
 
 .sidebar {
+  --accent: var(--accent-left);
+  --accent-strong: var(--accent-left-strong);
+  --accent-light: var(--accent-left-light);
+  --accent-dark: var(--accent-left-dark);
+  --accent-ink: var(--accent-left-ink);
+  --accent-rgb: var(--accent-left-rgb);
+  --accent-strong-rgb: var(--accent-left-strong-rgb);
+  --accent-light-rgb: var(--accent-left-light-rgb);
+  --glow-rgb: var(--accent-left-glow-rgb);
   width: 264px;
   flex: 0 0 264px;
   display: flex;
@@ -458,6 +476,16 @@ img { max-width: 100%; }
 .settings-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .settings-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .settings-layout .settings-wide { grid-column: 1 / -1; }
+.accent-target { margin-bottom: 10px; }
+.accent-target button { display: inline-flex; align-items: center; gap: 7px; }
+.accent-dot {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: var(--dot, var(--accent));
+}
 .color-picker { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-top: 8px; }
 .color-wheel { width: 190px; height: 190px; flex: 0 0 190px; cursor: crosshair; touch-action: none; }
 .color-picker-controls { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 9px; }
@@ -815,9 +843,9 @@ html[data-theme="glass"] { color-scheme: dark; }
 
 html[data-theme="glass"] body {
   background:
-    radial-gradient(1200px 800px at 12% 0%, rgba(var(--accent-rgb), 0.18) 0%, transparent 55%),
-    radial-gradient(1000px 700px at 88% 8%, rgba(var(--glow-rgb), 0.18) 0%, transparent 55%),
-    radial-gradient(900px 800px at 50% 110%, rgba(var(--accent-light-rgb), 0.10) 0%, transparent 60%),
+    radial-gradient(1200px 800px at 12% 0%, rgba(var(--accent-left-rgb), 0.18) 0%, transparent 55%),
+    radial-gradient(1000px 700px at 88% 8%, rgba(var(--accent-rgb), 0.18) 0%, transparent 55%),
+    radial-gradient(900px 800px at 50% 110%, rgba(var(--accent-left-light-rgb), 0.10) 0%, transparent 60%),
     #06080c;
   background-repeat: no-repeat;
   background-attachment: fixed;

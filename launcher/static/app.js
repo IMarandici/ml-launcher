@@ -6,6 +6,7 @@ const S = {
   lang: "ru",
   dict: {},
   view: "profiles",
+  accentTarget: "right",
   versions: null,
   loaderCache: new Map(),
   profiles: [],
@@ -253,29 +254,31 @@ function derivePalette(hex) {
   };
 }
 
-function paletteFromUi(ui = {}) {
-  if (ui.palette === "custom" && normalizeHex(ui.accent)) {
-    return derivePalette(ui.accent);
-  }
-  return PALETTES.find((item) => item.id === ui.palette) || PALETTES[0];
+function accentsFromUi(ui = {}) {
+  const legacy = normalizeHex(ui.accent)
+    || (PALETTES.find((item) => item.id === ui.palette) || PALETTES[0]).accent;
+  return {
+    left: normalizeHex(ui.accent_left) || legacy,
+    right: normalizeHex(ui.accent_right) || legacy,
+  };
 }
 
-function applyPaletteObject(palette) {
+function applyAccentVars(palette, side) {
   const root = document.documentElement;
-  root.dataset.paletteId = palette.id;
-  root.style.setProperty("--accent", palette.accent);
-  root.style.setProperty("--accent-strong", palette.strong);
-  root.style.setProperty("--accent-light", palette.light);
-  root.style.setProperty("--accent-dark", palette.dark);
-  root.style.setProperty("--accent-ink", palette.ink);
-  root.style.setProperty("--accent-rgb", palette.rgb);
-  root.style.setProperty("--accent-strong-rgb", palette.strongRgb);
-  root.style.setProperty("--accent-light-rgb", palette.lightRgb);
-  root.style.setProperty("--glow-rgb", palette.glow);
-}
-
-function applyPalette(id) {
-  applyPaletteObject(PALETTES.find((item) => item.id === id) || PALETTES[0]);
+  const base = side === "left" ? "--accent-left" : "--accent";
+  root.dataset.paletteId = "dual";
+  root.style.setProperty(base, palette.accent);
+  root.style.setProperty(`${base}-strong`, palette.strong);
+  root.style.setProperty(`${base}-light`, palette.light);
+  root.style.setProperty(`${base}-dark`, palette.dark);
+  root.style.setProperty(`${base}-ink`, palette.ink);
+  root.style.setProperty(`${base}-rgb`, palette.rgb);
+  root.style.setProperty(`${base}-strong-rgb`, palette.strongRgb);
+  root.style.setProperty(`${base}-light-rgb`, palette.lightRgb);
+  root.style.setProperty(
+    side === "left" ? "--accent-left-glow-rgb" : "--glow-rgb",
+    palette.glow,
+  );
 }
 
 /* ================================================================== utils */
@@ -2312,7 +2315,7 @@ function mirrorLabel(item) {
   return translated === key ? (item.name || item.url) : translated;
 }
 
-function initColorPicker(host, initialHex) {
+function initColorPicker(host) {
   const canvas = qs("#colorWheel", host);
   if (!canvas) return;
   const hexInput = qs("#colorHex", host);
@@ -2326,9 +2329,12 @@ function initColorPicker(host, initialHex) {
     outputs[node.dataset.colorValue] = node;
   });
   const presets = qsa("[data-palette]", host);
+  const targetButtons = qsa("[data-accent-target]", host);
+  const dots = qsa("[data-accent-dot]", host);
   const ui = () => (S.boot.config && S.boot.config.ui) || {};
-  let paletteId = ui().palette || "emerald";
-  let hex = normalizeHex(initialHex) || PALETTES[0].accent;
+  let target = S.accentTarget === "left" ? "left" : "right";
+  const accentKey = () => target === "left" ? "accent_left" : "accent_right";
+  let hex = accentsFromUi(ui())[target];
   let rgb = hexToRgb(hex);
   let [h, s, v] = rgbToHsv(rgb.r, rgb.g, rgb.b);
 
@@ -2405,10 +2411,9 @@ function initColorPicker(host, initialHex) {
   };
 
   const persist = () => {
-    const values = ui();
     api("/api/settings", {
       method: "POST",
-      body: { ui: { palette: values.palette, accent: values.accent } },
+      body: { ui: { [accentKey()]: hex } },
     }).catch((err) => toast("error", t("common.error"), err.message));
   };
 
@@ -2419,8 +2424,20 @@ function initColorPicker(host, initialHex) {
       input.value = String(rgb[channel]);
       if (outputs[channel]) outputs[channel].textContent = String(rgb[channel]);
     });
+    const accents = accentsFromUi(ui());
+    targetButtons.forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.accentTarget === target);
+    });
+    dots.forEach((dot) => {
+      const side = dot.dataset.accentDot;
+      dot.style.setProperty("--dot", accents[side] || accents.right);
+    });
     presets.forEach((btn) => {
-      btn.classList.toggle("active", paletteId !== "custom" && btn.dataset.palette === paletteId);
+      const preset = PALETTES.find((item) => item.id === btn.dataset.palette);
+      btn.classList.toggle(
+        "active",
+        !!preset && preset.accent.toLowerCase() === hex.toLowerCase(),
+      );
     });
   };
 
@@ -2432,7 +2449,7 @@ function initColorPicker(host, initialHex) {
     [h, s, v] = rgbToHsv(rgb.r, rgb.g, rgb.b);
     S.boot.config = {
       ...(S.boot.config || {}),
-      ui: { ...ui(), palette: paletteId, accent: hex },
+      ui: { ...ui(), [accentKey()]: hex },
     };
     applyTheme();
     sync();
@@ -2440,6 +2457,20 @@ function initColorPicker(host, initialHex) {
     if (save) persist();
     return true;
   };
+
+  const switchTarget = (next) => {
+    if (target === next) return;
+    target = next;
+    S.accentTarget = next;
+    hex = accentsFromUi(ui())[target];
+    rgb = hexToRgb(hex);
+    [h, s, v] = rgbToHsv(rgb.r, rgb.g, rgb.b);
+    sync();
+    draw();
+  };
+  targetButtons.forEach((btn) => {
+    btn.addEventListener("click", () => switchTarget(btn.dataset.accentTarget));
+  });
 
   const point = (event) => {
     const rect = canvas.getBoundingClientRect();
@@ -2465,7 +2496,6 @@ function initColorPicker(host, initialHex) {
     } else {
       return false;
     }
-    paletteId = "custom";
     updateColor(hsvToHex(h, s, v));
     return true;
   };
@@ -2499,7 +2529,6 @@ function initColorPicker(host, initialHex) {
 
   Object.entries(ranges).forEach(([channel, input]) => {
     input.addEventListener("input", () => {
-      paletteId = "custom";
       const next = {
         r: Number(ranges.r.value),
         g: Number(ranges.g.value),
@@ -2511,7 +2540,6 @@ function initColorPicker(host, initialHex) {
   });
 
   hexInput?.addEventListener("change", () => {
-    paletteId = "custom";
     if (!updateColor(hexInput.value, true)) hexInput.value = hex;
   });
   hexInput?.addEventListener("keydown", (event) => {
@@ -2525,12 +2553,10 @@ function initColorPicker(host, initialHex) {
     btn.addEventListener("click", () => {
       const preset = PALETTES.find((item) => item.id === btn.dataset.palette);
       if (!preset) return;
-      paletteId = preset.id;
       updateColor(preset.accent, true);
     });
   });
   el("colorReset")?.addEventListener("click", () => {
-    paletteId = "emerald";
     updateColor(PALETTES[0].accent, true);
   });
 
@@ -2546,12 +2572,13 @@ function renderSettings(host) {
   const network = config.network || {};
   const updates = config.updates || {};
   const ui = config.ui || {};
-  const activePalette = ui.palette || "emerald";
-  const activePreset = PALETTES.find((item) => item.id === activePalette);
-  const accentHex = activePalette === "custom"
-    ? (normalizeHex(ui.accent) || PALETTES[0].accent)
-    : (activePreset || PALETTES[0]).accent;
+  const accents = accentsFromUi(ui);
+  const accentTarget = S.accentTarget === "left" ? "left" : "right";
+  const accentHex = accents[accentTarget];
   const accentRgb = hexToRgb(accentHex);
+  const activePreset = PALETTES.find(
+    (item) => item.accent.toLowerCase() === accentHex.toLowerCase()
+  );
   const updateInfo = (S.boot && S.boot.update) || {};
   const mirrors = (S.boot && S.boot.mirrors) || [];
   const configuredMirror = normalizeMirror(
@@ -2579,6 +2606,16 @@ function renderSettings(host) {
           <p class="hint" style="margin-top:8px">${esc(t("settings.theme_hint"))}</p>
           <div class="field" style="margin-top:12px">
             <label>${esc(t("settings.color"))}</label>
+            <div class="segmented accent-target" id="accentTarget">
+              <button type="button" data-accent-target="left" class="${accentTarget === "left" ? "active" : ""}">
+                <span class="accent-dot" data-accent-dot="left" style="--dot:${accents.left}"></span>
+                ${esc(t("settings.color_left"))}
+              </button>
+              <button type="button" data-accent-target="right" class="${accentTarget === "right" ? "active" : ""}">
+                <span class="accent-dot" data-accent-dot="right" style="--dot:${accents.right}"></span>
+                ${esc(t("settings.color_right"))}
+              </button>
+            </div>
             <div class="color-picker">
               <canvas id="colorWheel" class="color-wheel" width="380" height="380"
                 aria-label="${esc(t("settings.color_wheel"))}"></canvas>
@@ -2597,7 +2634,7 @@ function renderSettings(host) {
                 </div>
                 <div class="palette-grid" id="paletteSwitch">
                   ${PALETTES.map((item) => `
-                    <button type="button" class="palette-swatch ${activePalette === item.id ? "active" : ""}"
+                    <button type="button" class="palette-swatch ${activePreset && activePreset.id === item.id ? "active" : ""}"
                       data-palette="${item.id}" title="${esc(t(`settings.palette.${item.id}`))}"
                       style="--swatch-a:${item.accent};--swatch-b:${item.strong}"></button>`).join("")}
                 </div>
@@ -2809,7 +2846,7 @@ function renderSettings(host) {
       }
     });
   });
-  initColorPicker(host, accentHex);
+  initColorPicker(host);
   el("newYearToggle")?.addEventListener("change", async (event) => {
     const enabled = event.target.checked;
     S.boot.config = {
@@ -3497,7 +3534,9 @@ async function loadExports() {
 function applyTheme() {
   const ui = (S.boot && S.boot.config && S.boot.config.ui) || {};
   document.documentElement.dataset.theme = ui.glass ? "glass" : "classic";
-  applyPaletteObject(paletteFromUi(ui));
+  const accents = accentsFromUi(ui);
+  applyAccentVars(derivePalette(accents.left), "left");
+  applyAccentVars(derivePalette(accents.right), "right");
   applyNewYear(!!ui.new_year);
 }
 

@@ -39,6 +39,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # crimson, slate или custom (тогда используется accent).
         "palette": "emerald",
         "accent": "#34d399",
+        # Отдельные акценты: слева (сайдбар) и справа (контент).
+        # Пусто — используется общий accent.
+        "accent_left": "",
+        "accent_right": "",
         # Новогоднее оформление: снегопад и снежные шапки на карточках.
         "new_year": False,
     },

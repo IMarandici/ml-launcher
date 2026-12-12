@@ -921,6 +921,11 @@ def _update_settings(app: App, body: dict) -> dict:
             accent = str(body["ui"]["accent"] or "").strip()
             if re.fullmatch(r"#[0-9a-fA-F]{6}", accent):
                 app.config.patch_section("ui", {"accent": accent.lower()})
+        for key in ("accent_left", "accent_right"):
+            if key in body["ui"]:
+                value = str(body["ui"][key] or "").strip()
+                if re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+                    app.config.patch_section("ui", {key: value.lower()})
         if "new_year" in body["ui"]:
             app.config.patch_section("ui", {"new_year": bool(body["ui"]["new_year"])})
     if "downloads" in body and isinstance(body["downloads"], dict):

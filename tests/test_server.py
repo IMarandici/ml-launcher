@@ -250,6 +250,14 @@ class ServerTest(unittest.TestCase):
         _, boot = self.json("GET", "/api/bootstrap")
         self.assertEqual(boot["config"]["ui"]["accent"], "#12ab34")
 
+        status, data = self.json("POST", "/api/settings", {
+            "ui": {"accent_left": "#112233", "accent_right": "#445566"},
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(data["config"]["ui"]["accent_left"], "#112233")
+        self.assertEqual(data["config"]["ui"]["accent_right"], "#445566")
+        self.assertEqual(data["config"]["ui"]["accent"], "#12ab34")
+
     def test_pack_details_route(self):
         self.app.mods.pack_details = lambda provider, project_id: {
             "provider": provider, "id": project_id, "name": "Pack",
