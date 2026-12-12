@@ -47,6 +47,8 @@ BMCLAPI) и HTTP(S)-прокси.
 ### Моды и сборки
 - Поиск и установка с Modrinth и CurseForge (нужен API-ключ), зависимости ставятся автоматически.
 - Иконки проектов в списке установленного (пачечная загрузка, кэш `cache\mod_icons.json`).
+- Названия установленных модов и ресурспаков берутся из их метаданных
+  (`fabric.mod.json`, `quilt.mod.json`, `mods.toml`, `pack.mcmeta`), а не из имени файла.
 - **Каталог сборок** на вкладке «Сборки»: поиск модпаков Modrinth и CurseForge и установка
   в один клик; клик по карточке открывает подробности (описание, версии, загрузчики,
   лицензия, галерея, ссылки). Modrinth ставится из `.mrpack`, CurseForge — из `manifest.json`
@@ -109,7 +111,7 @@ Python 3.12+; для сборки — PyInstaller, pywebview и Pillow (икон
 ```powershell
 python -m pip install -r requirements.txt
 python -m launcher --root D:\MLData
-python -m unittest discover -s tests     # 228 тестов
+python -m unittest discover -s tests     # 232 теста
 python scripts\live_check.py C:\Temp\ml-live
 ```
 

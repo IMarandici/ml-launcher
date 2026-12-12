@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import re
+import tomllib
 import urllib.parse
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -30,10 +33,33 @@ def normalize_type(kind: str) -> str:
     return kind if kind in FOLDERS else "mod"
 
 
+FORMAT_CODE = re.compile(r"§[0-9A-FK-ORa-fk-or]")
+
+
+def flatten_chat(value: Any) -> str:
+    """Склеивает текстовые компоненты Minecraft в обычную строку."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "".join(flatten_chat(item) for item in value)
+    if isinstance(value, dict):
+        text = str(value.get("text") or value.get("translate") or "")
+        extra = value.get("extra")
+        return text + (flatten_chat(extra) if extra else "")
+    return ""
+
+
+def clean_display_name(value: Any) -> str:
+    text = FORMAT_CODE.sub("", flatten_chat(value))
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:120]
+
+
 class ModService:
     def __init__(self, app: Any):
         self.app = app
         self.paths = app.paths
+        self._name_cache: dict[str, tuple[int, int, str]] = {}
 
     # ------------------------------------------------------------- profile
     def _context(self, profile: dict) -> dict[str, str]:
@@ -486,6 +512,80 @@ class ModService:
                 return True
         return False
 
+    def _display_name(self, path: Path) -> str:
+        """Название из метаданных мода/пакета, а не имя файла."""
+        try:
+            stat = path.stat()
+        except OSError:
+            return ""
+        key = str(path)
+        cached = self._name_cache.get(key)
+        if cached and cached[0] == stat.st_size and cached[1] == stat.st_mtime_ns:
+            return cached[2]
+        name = self._read_display_name(path)
+        if len(self._name_cache) > 2000:
+            self._name_cache.clear()
+        self._name_cache[key] = (stat.st_size, stat.st_mtime_ns, name)
+        return name
+
+    @staticmethod
+    def _read_display_name(path: Path) -> str:
+        try:
+            with zipfile.ZipFile(path) as archive:
+                names = set(archive.namelist())
+
+                def read_json_entry(entry: str) -> Any:
+                    try:
+                        return json.loads(archive.read(entry).decode("utf-8", "ignore"))
+                    except (KeyError, ValueError):
+                        return None
+
+                if "fabric.mod.json" in names:
+                    data = read_json_entry("fabric.mod.json")
+                    if isinstance(data, dict):
+                        name = clean_display_name(data.get("name") or data.get("id"))
+                        if name:
+                            return name
+
+                if "quilt.mod.json" in names:
+                    data = read_json_entry("quilt.mod.json")
+                    loader = (data or {}).get("quilt_loader") if isinstance(data, dict) else {}
+                    metadata = (loader or {}).get("metadata") or {}
+                    name = clean_display_name(metadata.get("name") or loader.get("id"))
+                    if name:
+                        return name
+
+                for entry in ("META-INF/neoforge.mods.toml", "META-INF/mods.toml"):
+                    if entry not in names:
+                        continue
+                    try:
+                        data = tomllib.loads(archive.read(entry).decode("utf-8", "ignore"))
+                    except (KeyError, ValueError):
+                        continue
+                    mods = data.get("mods") or []
+                    if mods and isinstance(mods[0], dict):
+                        name = clean_display_name(mods[0].get("displayName"))
+                        if name:
+                            return name
+
+                if "pack.mcmeta" in names:
+                    data = read_json_entry("pack.mcmeta")
+                    pack = (data or {}).get("pack") if isinstance(data, dict) else {}
+                    name = clean_display_name((pack or {}).get("description"))
+                    if name:
+                        return name
+
+                if "mcmod.info" in names:
+                    data = read_json_entry("mcmod.info")
+                    entries = data.get("modList") if isinstance(data, dict) else data
+                    if isinstance(entries, list) and entries and isinstance(entries[0], dict):
+                        name = clean_display_name(entries[0].get("name"))
+                        if name:
+                            return name
+        except (zipfile.BadZipFile, OSError, ValueError):
+            return ""
+        return ""
+
     def list_installed(self, profile_id: str) -> list[dict]:
         profile = self.app.profiles.get(profile_id)
         directory = self.paths.profile_dir(profile_id)
@@ -508,13 +608,20 @@ class ModService:
                     continue
                 rel = self.paths.relative(file)
                 meta = known.get(rel)
+                stored = str((meta or {}).get("name") or "").strip()
+                # У импортированных сборок имя взято из файла: подставляем
+                # настоящее название из fabric.mod.json / mods.toml / pack.mcmeta.
+                if not stored or stored in (file.name, file.stem):
+                    display = self._display_name(file) or stored or file.stem
+                else:
+                    display = stored
                 result.append({
                     "file": rel,
                     "filename": file.name,
                     "folder": folder_name,
                     "size": file.stat().st_size,
                     "provider": (meta or {}).get("provider"),
-                    "name": (meta or {}).get("name") or file.name,
+                    "name": display,
                     "version_id": (meta or {}).get("version_id"),
                     "project_id": (meta or {}).get("project_id"),
                 })

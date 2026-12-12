@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 from launcher.app import App
@@ -224,6 +225,73 @@ class ModrinthTest(unittest.TestCase):
         # Повторный вызов берёт значения из кэша и не ходит в сеть.
         self.assertEqual(self.app.mods.icons(self.profile["id"]), icons)
         self.assertEqual(len(calls), 1)
+
+    def test_installed_mod_name_from_fabric_metadata(self):
+        mods_dir = self.app.paths.profile_dir(self.profile["id"]) / "mods"
+        jar = mods_dir / "appleskin-fabric-mc1.21.11-3.0.8.jar"
+        with zipfile.ZipFile(jar, "w") as archive:
+            archive.writestr("fabric.mod.json", json.dumps({
+                "id": "appleskin", "name": "AppleSkin", "version": "3.0.8",
+            }))
+        profile = self.app.profiles.get(self.profile["id"])
+        profile["mods"] = [{
+            "file": "mods/" + jar.name, "name": jar.stem,
+            "provider": "modrinth", "project_id": "appleskin",
+        }]
+        self.app.profiles.save(profile)
+
+        item = self.app.mods.list_installed(self.profile["id"])[0]
+        self.assertEqual(item["name"], "AppleSkin")
+
+    def test_installed_mod_name_from_forge_metadata(self):
+        mods_dir = self.app.paths.profile_dir(self.profile["id"]) / "mods"
+        jar = mods_dir / "authme-fabric-9.1.0+1.21.11.jar"
+        with zipfile.ZipFile(jar, "w") as archive:
+            archive.writestr(
+                "META-INF/mods.toml",
+                'modLoader="javafml"\n[[mods]]\nmodId="authme"\ndisplayName="AuthMe"\n',
+            )
+        self.app.profiles.save({
+            **self.app.profiles.get(self.profile["id"]),
+            "mods": [{"file": "mods/" + jar.name, "name": jar.stem}],
+        })
+
+        item = self.app.mods.list_installed(self.profile["id"])[0]
+        self.assertEqual(item["name"], "AuthMe")
+
+    def test_resource_pack_name_from_pack_mcmeta(self):
+        packs = self.app.paths.profile_dir(self.profile["id"]) / "resourcepacks"
+        packs.mkdir(exist_ok=True)
+        archive_path = packs / "Donut Smp Essentials 1.0.zip"
+        with zipfile.ZipFile(archive_path, "w") as archive:
+            archive.writestr("pack.mcmeta", json.dumps({
+                "pack": {"pack_format": 15, "description": "§6Donut SMP Essentials"},
+            }))
+        profile = self.app.profiles.get(self.profile["id"])
+        profile["mods"] = [{
+            "file": "resourcepacks/" + archive_path.name,
+            "name": archive_path.stem, "provider": "curseforge", "project_id": "1",
+        }]
+        self.app.profiles.save(profile)
+
+        item = self.app.mods.list_installed(self.profile["id"])[0]
+        self.assertEqual(item["name"], "Donut SMP Essentials")
+
+    def test_good_stored_name_wins_over_metadata(self):
+        mods_dir = self.app.paths.profile_dir(self.profile["id"]) / "mods"
+        jar = mods_dir / "sodium.jar"
+        with zipfile.ZipFile(jar, "w") as archive:
+            archive.writestr("fabric.mod.json", json.dumps({"name": "Sodium Internal"}))
+        self.app.profiles.save({
+            **self.app.profiles.get(self.profile["id"]),
+            "mods": [{
+                "file": "mods/sodium.jar", "name": "Sodium",
+                "provider": "modrinth", "project_id": "sodium",
+            }],
+        })
+
+        item = self.app.mods.list_installed(self.profile["id"])[0]
+        self.assertEqual(item["name"], "Sodium")
 
     def test_remove_outside_profile_rejected(self):
         with self.assertRaises(Exception):
