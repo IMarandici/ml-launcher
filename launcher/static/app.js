@@ -1475,26 +1475,24 @@ function renderLocalResults() {
     const update = updates[item.file];
     const providerLabel = item.provider === "modrinth"
       ? "Modrinth"
-      : item.provider === "curseforge" ? "CurseForge" : t("mods.source.local");
+      : item.provider === "curseforge" ? "CurseForge" : "";
     return `
-      <div class="mod-card" ${key ? `data-open-local="${esc(key)}"` : ""}>
+      <div class="mod-card local-card" ${key ? `data-open-local="${esc(key)}"` : ""}>
         <div class="mod-icon">${icon ? `<img src="${esc(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : svg("package", 22)}</div>
         <div class="mod-body">
-          <div class="mod-title">${esc(item.name)} <span class="badge">${esc(providerLabel)}</span>
+          <div class="mod-title">${esc(item.name)}
+            ${providerLabel ? `<span class="badge">${esc(providerLabel)}</span>` : ""}
             ${update ? `<span class="badge amber">${esc(t("mods.update_badge"))}</span>` : ""}</div>
           <div class="mod-desc">${esc(item.filename)}</div>
           <div class="mod-tags">
             <span>${esc(fmtSize(item.size))}</span>
             <span>· ${esc(item.folder)}</span>
           </div>
-          <div class="mod-foot">
-            <span class="tiny muted">${esc(item.folder)}</span>
-            <div class="mod-foot-actions">
-              ${update ? `<button class="btn btn-sm btn-primary" data-update-mod="${esc(item.file)}" data-name="${esc(item.name)}" data-icon="${esc(icon)}">${svg("download", 14)} ${esc(t("mods.update"))}</button>` : ""}
-              ${key ? `<button class="btn btn-sm" data-local-details="${esc(key)}">${svg("info", 14)} ${esc(t("mods.details"))}</button>` : ""}
-              <button class="btn btn-sm btn-danger" data-remove-mod="${esc(item.file)}" data-name="${esc(item.name)}">${esc(t("mods.remove"))}</button>
-            </div>
-          </div>
+        </div>
+        <div class="mod-card-actions">
+          ${update ? `<button class="btn btn-sm btn-primary" data-update-mod="${esc(item.file)}" data-name="${esc(item.name)}" data-icon="${esc(icon)}">${svg("download", 14)} ${esc(t("mods.update"))}</button>` : ""}
+          ${key ? `<button class="btn btn-sm" data-local-details="${esc(key)}">${svg("info", 14)} ${esc(t("mods.details"))}</button>` : ""}
+          <button class="btn btn-sm btn-danger" data-remove-mod="${esc(item.file)}" data-name="${esc(item.name)}">${esc(t("mods.remove"))}</button>
         </div>
       </div>`;
   }).join("")}</div>`;

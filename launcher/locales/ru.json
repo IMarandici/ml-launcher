@@ -120,7 +120,7 @@
   "mods.search_ph": "Название мода или ресурспака…",
   "mods.source.modrinth": "Modrinth",
   "mods.source.curseforge": "CurseForge",
-  "mods.source.local": "Локальные",
+  "mods.source.local": "Установленные",
   "mods.filter_ph": "Фильтр по установленным…",
   "mods.filter_btn": "Фильтр",
   "mods.local_empty": "В этом профиле нет установленных файлов этого типа",
