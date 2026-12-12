@@ -206,6 +206,29 @@ class ModService:
             }
         raise ModError(f"Неизвестный источник: {provider}")
 
+    def project_icon(self, provider: str, project_id: str) -> str:
+        """Иконка проекта для наследования профилем при установке сборки."""
+        provider = (provider or "").lower()
+        project_id = str(project_id or "").strip()
+        if not project_id:
+            return ""
+        try:
+            if provider == "modrinth":
+                data = self.app.http.get_json(
+                    f"{MODRINTH_API}/project/{urllib.parse.quote(project_id, safe='')}"
+                ) or {}
+                return str(data.get("icon_url") or "")
+            if provider == "curseforge":
+                data = self.app.http.get_json(
+                    f"{CURSEFORGE_API}/mods/{urllib.parse.quote(project_id, safe='')}",
+                    headers=self._cf_headers(),
+                ) or {}
+                mod = (data.get("data") if isinstance(data, dict) else None) or {}
+                return str((mod.get("logo") or {}).get("thumbnailUrl") or "")
+        except Exception:  # noqa: BLE001
+            return ""
+        return ""
+
     def _cf_headers(self) -> dict[str, str]:
         key = str(self.app.config.get("curseforge_api_key") or "").strip()
         if not key:

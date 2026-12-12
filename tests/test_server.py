@@ -10,7 +10,7 @@ from pathlib import Path
 
 from launcher.app import App
 from launcher.net import DEFAULT_MIRROR
-from launcher.server import ServerState, make_handler
+from launcher.server import ServerState, _apply_pack_icon, make_handler
 
 
 def png_texture(width: int, height: int) -> bytes:
@@ -576,6 +576,21 @@ class ServerTest(unittest.TestCase):
         status, data = self.json("POST", f"/api/tasks/{task.id}/cancel", {})
         self.assertEqual(status, 200)
         self.assertFalse(data["cancelled"])
+
+    def test_pack_icon_is_applied_to_imported_profile(self):
+        profile = self.app.profiles.create({
+            "name": "Pack icon", "mc_version": "1.20.1", "loader": "vanilla",
+        })
+        _apply_pack_icon(self.app, profile["id"], "https://cdn.example/icon.png")
+        self.assertEqual(
+            self.app.profiles.get(profile["id"])["icon"],
+            "https://cdn.example/icon.png",
+        )
+        _apply_pack_icon(self.app, profile["id"], "")
+        self.assertEqual(
+            self.app.profiles.get(profile["id"])["icon"],
+            "https://cdn.example/icon.png",
+        )
 
     def test_install_is_not_started_twice(self):
         profile = self.app.profiles.create({

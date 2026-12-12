@@ -790,11 +790,38 @@ function renderProfiles(host) {
       });
     });
   });
+
+  // Недоступная иконка сборки не должна оставлять пустой квадрат.
+  qsa(".profile-icon.has-image img", host).forEach((img) => {
+    img.addEventListener("error", () => {
+      const box = img.parentElement;
+      if (!box) return;
+      box.classList.remove("has-image");
+      box.textContent = box.dataset.initials || "?";
+    });
+  });
+}
+
+const PROFILE_ICONS = ["🌿", "💎", "⛏️", "⚔️", "🛡️", "🧪", "🔥", "⭐", "🧭", "🍀", "🌙", "⚡"];
+
+function profileInitials(profile) {
+  return (profile.name || "?").trim().slice(0, 2).toUpperCase();
+}
+
+function profileIconHtml(profile, extra = "") {
+  const icon = String(profile.icon || "").trim();
+  const loader = profile.loader || "vanilla";
+  const initials = profileInitials(profile);
+  const cls = `profile-icon loader-${esc(loader)}${extra ? ` ${extra}` : ""}`;
+  if (/^https?:\/\//i.test(icon)) {
+    return `<div class="${cls} has-image" data-initials="${esc(initials)}"><img src="${esc(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer"></div>`;
+  }
+  if (icon) return `<div class="${cls} emoji" data-initials="${esc(initials)}">${esc(icon)}</div>`;
+  return `<div class="${cls}" data-initials="${esc(initials)}">${esc(initials)}</div>`;
 }
 
 function profileCard(profile) {
   const running = !!S.running[profile.id];
-  const initials = (profile.name || "?").trim().slice(0, 2).toUpperCase();
   const loader = profile.loader || "vanilla";
   const status = running
     ? `<span class="badge green"><span class="dot"></span>${esc(t("profiles.running"))}</span>`
@@ -804,7 +831,7 @@ function profileCard(profile) {
   return `
     <article class="profile-card">
       <div class="profile-top">
-        <div class="profile-icon loader-${esc(loader)}">${esc(initials)}</div>
+        ${profileIconHtml(profile)}
         <div style="flex:1;min-width:0">
           <div class="profile-name">${esc(profile.name)}</div>
           <div class="profile-badges">
@@ -921,8 +948,10 @@ async function openProfileModal(profile = null) {
   const draft = {
     loader: profile ? profile.loader || "vanilla" : "vanilla",
     mc: profile ? profile.mc_version : "",
+    icon: profile ? profile.icon || "" : "",
   };
   const memory = (profile && profile.memory) || { inherit: true, xms: "", xmx: "", jvm_args: "" };
+  const inheritedIcon = /^https?:\/\//i.test(draft.icon) ? draft.icon : "";
 
   openModal({
     title: editing ? t("profiles.edit_title") : t("profiles.new_title"),
@@ -931,7 +960,19 @@ async function openProfileModal(profile = null) {
       <form id="profileForm" autocomplete="off">
         <div class="field">
           <label>${esc(t("profiles.field_name"))}</label>
-          <input class="input" name="name" required maxlength="80" placeholder="${esc(t("profiles.field_name_ph"))}" value="${esc(profile ? profile.name : "")}">
+          <div class="profile-icon-row">
+            <div id="profileIconPreview">${profileIconHtml({ name: profile ? profile.name : "", icon: draft.icon, loader: draft.loader }, "sm")}</div>
+            <input class="input" name="name" required maxlength="80" placeholder="${esc(t("profiles.field_name_ph"))}" value="${esc(profile ? profile.name : "")}">
+            <button type="button" class="btn btn-sm" id="profileIconToggle">${svg("edit", 14)} ${esc(t("profiles.icon"))}</button>
+            <div class="profile-icon-pop" id="profileIconPop" hidden>
+              <div class="profile-icon-grid" id="profileIconGrid">
+                ${inheritedIcon ? `<button type="button" class="profile-icon-choice pack ${draft.icon === inheritedIcon ? "active" : ""}" data-profile-icon="${esc(inheritedIcon)}" title="${esc(t("profiles.icon_from_pack"))}"><img src="${esc(inheritedIcon)}" alt="" referrerpolicy="no-referrer"></button>` : ""}
+                ${PROFILE_ICONS.map((icon) => `<button type="button" class="profile-icon-choice ${draft.icon === icon ? "active" : ""}" data-profile-icon="${esc(icon)}">${icon}</button>`).join("")}
+                <button type="button" class="profile-icon-choice reset ${draft.icon ? "" : "active"}" data-profile-icon="" title="${esc(t("profiles.icon_reset"))}">${svg("refresh", 14)}</button>
+              </div>
+              <div class="hint">${esc(t("profiles.icon_hint"))}</div>
+            </div>
+          </div>
         </div>
         <div class="row">
           <div class="field">
@@ -974,6 +1015,53 @@ async function openProfileModal(profile = null) {
       const loaderSelect = qs("#loaderSelect", root);
       const loaderHint = qs("#loaderHint", root);
       const seg = qs("#loaderSeg", root);
+      const nameInput = qs('input[name="name"]', form);
+      const iconPreview = qs("#profileIconPreview", root);
+      const iconGrid = qs("#profileIconGrid", root);
+      const iconPop = qs("#profileIconPop", root);
+      const iconToggle = qs("#profileIconToggle", root);
+      iconToggle.addEventListener("click", (event) => {
+        event.stopPropagation();
+        iconPop.hidden = !iconPop.hidden;
+      });
+      const closeIconPopover = (event) => {
+        if (iconPop.hidden) return;
+        if (event.target.closest("#profileIconPop") || event.target.closest("#profileIconToggle")) return;
+        iconPop.hidden = true;
+      };
+      document.addEventListener("click", closeIconPopover);
+      S.modalCleanup = () => document.removeEventListener("click", closeIconPopover);
+
+      const paintIconPreview = () => {
+        iconPreview.innerHTML = profileIconHtml({
+          name: nameInput.value.trim() || (profile ? profile.name : ""),
+          icon: draft.icon,
+          loader: draft.loader,
+        }, "sm");
+        const image = qs("img", iconPreview);
+        if (image) {
+          image.addEventListener("error", () => {
+            const box = image.parentElement;
+            if (!box) return;
+            box.classList.remove("has-image");
+            box.textContent = box.dataset.initials || "?";
+          });
+        }
+      };
+      const syncIconChoices = () => {
+        qsa("[data-profile-icon]", iconGrid).forEach((btn) => {
+          btn.classList.toggle("active", btn.dataset.profileIcon === draft.icon);
+        });
+      };
+      qsa("[data-profile-icon]", iconGrid).forEach((btn) => {
+        btn.addEventListener("click", () => {
+          draft.icon = btn.dataset.profileIcon || "";
+          syncIconChoices();
+          paintIconPreview();
+          iconPop.hidden = true;
+        });
+      });
+      nameInput.addEventListener("input", paintIconPreview);
 
       const syncMemory = () => {
         const inherit = qs("#memInherit", root).checked;
@@ -1002,6 +1090,7 @@ async function openProfileModal(profile = null) {
         btn.addEventListener("click", () => {
           draft.loader = btn.dataset.loader;
           qsa("[data-loader]", seg).forEach((b) => b.classList.toggle("active", b === btn));
+          paintIconPreview();
           loadLoaderVersions();
         });
       });
@@ -1057,6 +1146,7 @@ async function openProfileModal(profile = null) {
           mc_version: String(data.get("mc_version") || ""),
           loader: draft.loader,
           loader_version: draft.loader === "vanilla" ? "" : String(data.get("loader_version") || ""),
+          icon: draft.icon,
           memory: {
             inherit: !!data.get("mem_inherit"),
             xms: String(data.get("xms") || ""),
@@ -2452,7 +2542,7 @@ function renderPackDetailBody(pack) {
     `<a class="btn btn-sm" href="${esc(links[key])}" target="_blank" rel="noreferrer">${svg("external", 13)} ${esc(label)}</a>`
   ).join("");
   const gallery = (pack.gallery || []).slice(0, 6).map((image) =>
-    `<a href="${esc(image.url)}" target="_blank" rel="noreferrer"><img src="${esc(image.url)}" alt="${esc(image.title || "")}" loading="lazy" referrerpolicy="no-referrer"></a>`
+    `<button type="button" class="pack-gallery-item"><img src="${esc(image.url)}" alt="${esc(image.title || "")}" loading="lazy" referrerpolicy="no-referrer"></button>`
   ).join("");
   box.innerHTML = `
     ${pack.description
@@ -2461,6 +2551,100 @@ function renderPackDetailBody(pack) {
     ${rows.length ? `<div class="pack-meta">${rows.join("")}</div>` : ""}
     ${gallery ? `<div class="pack-gallery">${gallery}</div>` : ""}
     ${linkButtons ? `<div class="pack-links">${linkButtons}</div>` : ""}`;
+  wirePackImages(box);
+}
+
+/* ============================================================== lightbox */
+function wirePackImages(box) {
+  const nodes = qsa(".pack-gallery img, .pack-description img", box);
+  const images = nodes
+    .map((node) => ({ url: node.getAttribute("src") || "", title: node.getAttribute("alt") || "" }))
+    .filter((item) => item.url);
+  nodes.forEach((node, index) => {
+    const url = node.getAttribute("src") || "";
+    if (!url) return;
+    node.classList.add("zoomable");
+    node.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const position = images.findIndex((item) => item.url === url);
+      openLightbox(images, position < 0 ? index : position);
+    });
+  });
+}
+
+function openLightbox(images, start = 0) {
+  const list = (images || []).filter((item) => item && item.url);
+  if (!list.length) return;
+  el("lightbox")?.remove();
+  let index = Math.max(0, Math.min(start, list.length - 1));
+
+  const node = document.createElement("div");
+  node.id = "lightbox";
+  node.className = "lightbox";
+  node.innerHTML = `
+    <button type="button" class="lightbox-close" aria-label="${esc(t("common.close"))}">×</button>
+    ${list.length > 1 ? `<button type="button" class="lightbox-nav prev" aria-label="${esc(t("common.previous"))}">‹</button>
+    <button type="button" class="lightbox-nav next" aria-label="${esc(t("common.next"))}">›</button>` : ""}
+    <figure class="lightbox-figure">
+      <img alt="">
+      <figcaption></figcaption>
+      <div class="lightbox-count"></div>
+    </figure>`;
+  document.body.appendChild(node);
+
+  const image = qs("img", node);
+  const caption = qs("figcaption", node);
+  const counter = qs(".lightbox-count", node);
+  const previous = qs(".lightbox-nav.prev", node);
+  const next = qs(".lightbox-nav.next", node);
+
+  image.addEventListener("load", () => {
+    // Мелкие превью Modrinth (350 px) растягиваем умеренно, иначе окно пустует.
+    image.classList.toggle("upscale", image.naturalWidth > 0 && image.naturalWidth < 720);
+  });
+  const paint = () => {
+    const item = list[index];
+    image.src = item.url;
+    image.alt = item.title || "";
+    caption.textContent = item.title || "";
+    caption.hidden = !item.title;
+    counter.textContent = list.length > 1 ? `${index + 1} / ${list.length}` : "";
+    if (previous) previous.disabled = index === 0;
+    if (next) next.disabled = index === list.length - 1;
+  };
+  const step = (delta) => {
+    index = (index + delta + list.length) % list.length;
+    paint();
+  };
+  const onKey = (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      close();
+    } else if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      step(-1);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      step(1);
+    }
+  };
+  const close = () => {
+    node.remove();
+    document.removeEventListener("keydown", onKey, true);
+  };
+
+  qs(".lightbox-close", node).addEventListener("click", close);
+  previous?.addEventListener("click", () => step(-1));
+  next?.addEventListener("click", () => step(1));
+  node.addEventListener("click", (event) => {
+    if (event.target === node || event.target.classList.contains("lightbox-figure")) close();
+  });
+  document.addEventListener("keydown", onKey, true);
+  paint();
 }
 
 async function loadExports() {

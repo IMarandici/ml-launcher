@@ -53,7 +53,10 @@ BMCLAPI) и HTTP(S)-прокси.
   (нужен ключ; автор должен разрешать сторонние загрузки).
 - Описание сборки рендерится как на Modrinth: Markdown/HTML через локальные `marked`
   и `DOMPurify` (скрипты и iframe вырезаются).
-- Экспорт профиля в `.zip` (опционально `saves`); импорт `.zip`/`.mrpack` файлом или ссылкой Modrinth.
+- Картинки сборки открываются внутри лаунчера: лайтбокс со стрелками, счётчиком и Esc.
+- У профилей есть иконки: сборка передаёт свою иконку при установке, а в настройках
+  профиля можно выбрать готовую иконку или сбросить её.
+- Экспорт профиля в `.zip` (опционально `saves`); импорт `.zip`/`.mrpack` файлом.
 - Импорт стартует сразу как задача с прогрессом (поиск → загрузка → файлы → установка);
   отмена удаляет недособранный профиль.
 
@@ -103,7 +106,7 @@ Python 3.12+; для сборки — PyInstaller, pywebview и Pillow (икон
 ```powershell
 python -m pip install -r requirements.txt
 python -m launcher --root D:\MLData
-python -m unittest discover -s tests     # 225 тестов
+python -m unittest discover -s tests     # 228 тестов
 python scripts\live_check.py C:\Temp\ml-live
 ```
 

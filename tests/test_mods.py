@@ -154,6 +154,18 @@ class ModrinthTest(unittest.TestCase):
         self.assertEqual(pack["links"]["website"], "https://modrinth.com/modpack/sodium")
         self.assertEqual(pack["license"], "LGPL")
 
+    def test_project_icon_modrinth(self):
+        class IconHttp:
+            @staticmethod
+            def get_json(url, headers=None, timeout=None):
+                return {"icon_url": "https://cdn.modrinth.com/icon.png"}
+
+        self.app.http = IconHttp()
+        self.assertEqual(
+            self.app.mods.project_icon("modrinth", "sodium"),
+            "https://cdn.modrinth.com/icon.png",
+        )
+
     def test_install_picks_compatible_version_and_dependencies(self):
         entry = self.app.mods.install(
             self.profile["id"], "modrinth", "sodium", kind="mod",
@@ -276,6 +288,20 @@ class CurseForgeTest(unittest.TestCase):
         self.assertEqual(pack["game_versions"], ["1.20.1"])
         self.assertEqual(pack["links"]["website"], "https://cf/pack")
         self.assertEqual(pack["gallery"][0]["url"], "https://cdn/s.png")
+
+    def test_project_icon_curseforge(self):
+        self.app.config.set("curseforge_api_key", "key")
+
+        class IconHttp:
+            @staticmethod
+            def get_json(url, headers=None, timeout=None):
+                return {"data": {"logo": {"thumbnailUrl": "https://cdn/logo.png"}}}
+
+        self.app.http = IconHttp()
+        self.assertEqual(
+            self.app.mods.project_icon("curseforge", "1"),
+            "https://cdn/logo.png",
+        )
 
     def test_install_writes_file(self):
         self.app.config.set("curseforge_api_key", "key")

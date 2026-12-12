@@ -628,6 +628,17 @@ def _submit_import(app: App, profile: dict, target: Path) -> Any:
     return app.tasks.submit("import", f"Импорт: {profile.get('name')}", run)
 
 
+def _apply_pack_icon(app: App, profile_id: str | None, icon: str) -> None:
+    """Профиль наследует иконку установленной сборки."""
+    if not profile_id or not icon:
+        return
+    try:
+        app.profiles.update(profile_id, {"icon": icon})
+    except Exception:  # noqa: BLE001
+        # Иконка не критична: установка уже завершена.
+        pass
+
+
 def _finish_archive_import(app: App, task: Any, target: Path, result: dict) -> dict:
     """Установка версии/загрузчика и восстановление файлов после разбора архива."""
     profile = result["profile"]
@@ -680,6 +691,7 @@ def _submit_curseforge_import(app: App, project_id: str, file_id: str | None = N
 
     def run(task: Any) -> dict:
         task.progress(1, stage="import.resolve", detail=f"CurseForge {project_id}")
+        icon = app.mods.project_icon("curseforge", project_id)
         info = app.archive.curseforge_pack_file(project_id, file_id)
         url = info.get("downloadUrl")
         if not url:
@@ -710,7 +722,9 @@ def _submit_curseforge_import(app: App, project_id: str, file_id: str | None = N
             )
             task.check_cancelled()
             result = app.archive.import_curseforge(target, task=TaskSlice(task, 10, 55))
-            return _finish_archive_import(app, task, target, result)
+            finished = _finish_archive_import(app, task, target, result)
+            _apply_pack_icon(app, finished.get("profile_id"), icon)
+            return finished
         except TaskCancelled:
             target.unlink(missing_ok=True)
             raise
@@ -754,6 +768,7 @@ def _submit_modrinth_import(app: App, reference: str) -> Any:
             )
             task.check_cancelled()
             result = _run_archive_import(app, task, target)
+            _apply_pack_icon(app, result.get("profile_id"), found.get("icon") or "")
         except TaskCancelled:
             target.unlink(missing_ok=True)
             raise
@@ -763,6 +778,7 @@ def _submit_modrinth_import(app: App, reference: str) -> Any:
         result["pack"] = {
             "title": found.get("title") or result.get("profile_name"),
             "version": found.get("version") or "",
+            "icon": found.get("icon") or "",
         }
         return result
 

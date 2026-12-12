@@ -636,6 +636,7 @@ class ArchiveService:
             "title": (project or {}).get("title") or slug,
             "version": chosen.get("version_number") or chosen.get("name") or "",
             "project_id": (project or {}).get("id") or "",
+            "icon": (project or {}).get("icon_url") or "",
         }
 
     # ------------------------------------------------------- missing content

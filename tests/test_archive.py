@@ -264,7 +264,8 @@ class ArchiveTest(unittest.TestCase):
                          "url": "https://example.com/extra.zip"},
                     ],
                 }]
-            return {"id": "P", "title": "Fabulously Optimized", "project_type": "modpack"}
+            return {"id": "P", "title": "Fabulously Optimized", "project_type": "modpack",
+                    "icon_url": "https://cdn.modrinth.com/icon.png"}
 
         self.app.http.get_json = fake_get_json
         found = self.app.archive.modrinth_pack_url(
@@ -274,6 +275,7 @@ class ArchiveTest(unittest.TestCase):
         self.assertEqual(found["sha1"], "c" * 40)
         self.assertEqual(found["title"], "Fabulously Optimized")
         self.assertEqual(found["version"], "1.2.3")
+        self.assertEqual(found["icon"], "https://cdn.modrinth.com/icon.png")
 
         direct = self.app.archive.modrinth_pack_url("https://cdn.example.net/a/b/pack.mrpack")
         self.assertEqual(direct["url"], "https://cdn.example.net/a/b/pack.mrpack")

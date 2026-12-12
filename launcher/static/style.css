@@ -1091,3 +1091,126 @@ html[data-theme="glass"] .modal-foot {
   background: rgba(0, 0, 0, 0.2);
 }
 .pack-links { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+
+/* Иконки профилей */
+.profile-icon-row { display: flex; align-items: center; gap: 10px; position: relative; }
+.profile-icon-row .input { flex: 1; min-width: 0; }
+.profile-icon-row .btn { flex: 0 0 auto; }
+.profile-icon.sm { width: 42px; height: 42px; border-radius: 11px; font-size: 17px; flex: 0 0 42px; box-shadow: none; }
+.profile-icon.has-image { padding: 0; overflow: hidden; background: #0b1118; }
+.profile-icon.has-image img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.profile-icon.emoji { font-size: 24px; line-height: 1; }
+.profile-icon-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 6;
+  width: min(320px, 100%);
+  padding: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: #131b24;
+  box-shadow: var(--shadow);
+}
+.profile-icon-pop[hidden] { display: none; }
+.profile-icon-pop .hint { margin-top: 7px; font-size: 10.5px; line-height: 1.45; }
+.profile-icon-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.profile-icon-choice {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  font-size: 17px;
+  line-height: 1;
+  color: var(--muted);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.profile-icon-choice:hover { border-color: var(--border-strong); background: rgba(255, 255, 255, 0.07); }
+.profile-icon-choice.active { border-color: var(--accent); background: rgba(52, 211, 153, 0.14); box-shadow: 0 0 0 1px var(--accent) inset; }
+.profile-icon-choice img { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; display: block; }
+.profile-icon-choice.reset svg { width: 14px; height: 14px; }
+
+/* Просмотр картинок сборки */
+.pack-gallery-item {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.pack-gallery-item:hover img { border-color: var(--border-strong); }
+.pack-description img.zoomable,
+.pack-gallery img.zoomable { cursor: zoom-in; }
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: grid;
+  place-items: center;
+  padding: 34px;
+  background: rgba(2, 5, 8, 0.93);
+  backdrop-filter: blur(8px);
+  animation: fade 0.15s ease;
+}
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+.lightbox-figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: min(1120px, 94vw);
+  max-height: 90vh;
+}
+.lightbox-figure img {
+  max-width: 100%;
+  max-height: 78vh;
+  object-fit: contain;
+  border-radius: 12px;
+  background: #0b1118;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+.lightbox-figure img.upscale { width: min(680px, 88vw); height: auto; }
+.lightbox-figure figcaption { color: var(--muted); font-size: 12.5px; text-align: center; }
+.lightbox-count { color: var(--muted-2); font-size: 11.5px; letter-spacing: 0.05em; }
+.lightbox-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: rgba(19, 27, 36, 0.9);
+  color: var(--text);
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+.lightbox-close:hover { background: rgba(255, 255, 255, 0.1); }
+.lightbox-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: rgba(19, 27, 36, 0.9);
+  color: var(--text);
+  font-size: 28px;
+  line-height: 1;
+  cursor: pointer;
+}
+.lightbox-nav:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+.lightbox-nav:disabled { opacity: 0.3; cursor: default; }
+.lightbox-nav.prev { left: 18px; }
+.lightbox-nav.next { right: 18px; }
