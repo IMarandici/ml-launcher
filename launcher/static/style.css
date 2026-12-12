@@ -865,13 +865,23 @@ img { max-width: 100%; }
 .skin-editor .cape-option:hover::after { opacity: 1; }
 .cape-thumb {
   display: block;
+  position: relative;
   width: 100%;
   aspect-ratio: 5 / 8;
+  overflow: hidden;
   border-radius: 5px;
   background-color: rgba(255, 255, 255, 0.04);
-  background-size: 640% 200%;
-  background-position: 0 0;
-  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+.cape-thumb img {
+  position: absolute;
+  left: -10%;
+  top: 0;
+  width: 640%;
+  height: 200%;
+  max-width: none;
+  max-height: none;
+  display: block;
   image-rendering: pixelated;
 }
 .cape-thumb.none {
@@ -899,8 +909,6 @@ img { max-width: 100%; }
 }
 .cape-option:hover { border-color: var(--border-strong); }
 .cape-option.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
-.cape-option img { width: 120px; height: 60px; object-fit: contain; image-rendering: pixelated; }
-.cape-none { width: 120px; height: 60px; display: grid; place-items: center; color: var(--muted); background: rgba(255, 255, 255, 0.04); border-radius: 8px; }
 
 .skin-card { display: flex; flex-direction: column; gap: 12px; }
 .skin-card .card-title { margin-bottom: 0; }

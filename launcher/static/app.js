@@ -2240,7 +2240,7 @@ function openSkinEditor(account) {
           <button type="button" class="cape-option ${cape.active ? "active" : ""}" data-cape-id="${esc(cape.id)}"
             data-name="${esc(name)}" title="${esc(name)}" aria-label="${esc(name)}">
             ${cape.url
-              ? `<span class="cape-thumb" style="background-image:url('${esc(cape.url)}')"></span>`
+              ? `<span class="cape-thumb"><img src="${esc(cape.url)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`
               : `<span class="cape-thumb none">${svg("x", 16)}</span>`}
           </button>`;
       }).join("")}`;
