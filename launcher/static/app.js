@@ -1303,8 +1303,8 @@ function renderMods(host) {
       updateModsToolbar();
       S.mods.hits = [];
       S.mods.total = 0;
-      paintModResults();
-      if (S.mods.query) doSearch(true);
+      if (S.mods.provider === "local") paintModResults();
+      else doSearch(true);
     });
   });
   el("kindSeg") && qsa("button", el("kindSeg")).forEach((btn) => {
@@ -1314,12 +1314,8 @@ function renderMods(host) {
       qsa("button", el("kindSeg")).forEach((b) => b.classList.toggle("active", b === btn));
       S.mods.hits = [];
       S.mods.total = 0;
-      const box = el("modsResults");
-      if (box) {
-        box.innerHTML = renderModResults();
-        bindModActions(box);
-      }
-      if (S.mods.query) doSearch(true);
+      if (S.mods.provider === "local") paintModResults();
+      else doSearch(true);
     });
   });
   el("modsProfile")?.addEventListener("change", (event) => {
@@ -1338,7 +1334,14 @@ function renderMods(host) {
   el("goSettings")?.addEventListener("click", () => navigate("settings"));
 
   bindModActions(host);
-  if (S.mods.profileId) loadInstalled(S.mods.profileId);
+  if (S.mods.profileId) {
+    loadInstalled(S.mods.profileId);
+    // Пустой каталог при входе выглядел как ошибка: сразу показываем
+    // популярные проекты, как только открыта вкладка.
+    if (S.mods.provider !== "local" && !S.mods.hits.length && !S.mods.loading) {
+      doSearch(true);
+    }
+  }
 }
 
 function renderModResults() {
@@ -1418,6 +1421,12 @@ async function doSearch(reset = true) {
   const input = el("modsQuery");
   if (input) S.mods.query = input.value.trim();
   if (S.mods.provider === "local") {
+    paintModResults();
+    return;
+  }
+  if (S.mods.provider === "curseforge" && !S.boot.config.curseforge_api_key_set) {
+    S.mods.hits = [];
+    S.mods.total = 0;
     paintModResults();
     return;
   }
