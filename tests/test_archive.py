@@ -354,7 +354,7 @@ class CurseForgePackTest(unittest.TestCase):
         self.assertEqual(mods[0]["provider"], "curseforge")
         self.assertEqual(mods[0]["project_id"], "10")
 
-    def test_curseforge_pack_requires_download_url(self):
+    def test_curseforge_pack_uses_cdn_when_download_url_hidden(self):
         archive = self.root / "pack.zip"
         with zipfile.ZipFile(archive, "w") as zf:
             zf.writestr("manifest.json", json.dumps({
@@ -364,9 +364,12 @@ class CurseForgePackTest(unittest.TestCase):
         self.app.http.get_json = lambda url, **kwargs: {"data": {
             "id": 20, "fileName": "a.jar", "downloadUrl": None,
         }}
-        with self.assertRaises(ArchiveError):
-            self.app.archive.import_curseforge(archive)
-        self.assertEqual(self.app.profiles.list(), [])
+        result = self.app.archive.import_curseforge(archive)
+        self.assertTrue(result["profile"]["id"])
+        self.assertIn(
+            "https://mediafilez.forgecdn.net/files/0/20/a.jar",
+            self.app.http.downloads,
+        )
 
 
 if __name__ == "__main__":

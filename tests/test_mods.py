@@ -5,7 +5,7 @@ import zipfile
 from pathlib import Path
 
 from launcher.app import App
-from launcher.mods import ModError
+from launcher.mods import ModError, curseforge_file_url
 
 
 class FakeHttp:
@@ -417,6 +417,43 @@ class CurseForgeTest(unittest.TestCase):
         self.assertEqual(pack["loaders"], ["forge"])
         self.assertEqual(pack["links"]["website"], "https://cf/pack")
         self.assertEqual(pack["gallery"][0]["url"], "https://cdn/s.png")
+
+    def test_curseforge_cdn_fallback_url(self):
+        self.assertEqual(
+            curseforge_file_url(3639017, "moreoverlays-1.18.18-mc1.16.5.jar"),
+            "https://mediafilez.forgecdn.net/files/3639/17/"
+            "moreoverlays-1.18.18-mc1.16.5.jar",
+        )
+
+    def test_install_falls_back_to_curseforge_cdn(self):
+        self.app.config.set("curseforge_api_key", "key")
+
+        class BlockedHttp:
+            def __init__(self):
+                self.url = ""
+
+            def get_json(self, url, headers=None, timeout=None):
+                return {"data": [{
+                    "id": 3639017, "displayName": "MoreOverlays",
+                    "fileName": "moreoverlays-1.18.18-mc1.16.5.jar",
+                    "downloadUrl": None, "fileLength": 3,
+                    "hashes": [], "dependencies": [],
+                }]}
+
+            def download(self, url, dest, **kwargs):
+                self.url = url
+                dest = Path(dest)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(b"JAR")
+                return dest
+
+        http = BlockedHttp()
+        self.app.http = http
+        entry = self.app.mods.install(self.profile["id"], "curseforge", "391382")
+        self.assertIn("mediafilez.forgecdn.net/files/3639/17/", http.url)
+        self.assertTrue(entry["file"].endswith(
+            "moreoverlays-1.18.18-mc1.16.5.jar"
+        ))
 
     def test_check_updates_curseforge_with_numeric_loader(self):
         self.app.config.set("curseforge_api_key", "key")

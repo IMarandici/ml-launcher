@@ -28,6 +28,26 @@ def cf_loader_name(value: Any) -> str:
     if text.isdigit():
         return CF_LOADER_NAMES.get(int(text), "")
     return text
+
+
+def curseforge_file_url(file_id: Any, filename: str) -> str:
+    """Прямая ссылка CDN для файла, у которого API скрыл downloadUrl.
+
+    Некоторые авторы запрещают сторонние загрузки, и CurseForge возвращает
+    downloadUrl = null. Файл при этом доступен по прямой ссылке CDN, которую
+    используют другие лаунчеры.
+    """
+    try:
+        number = int(file_id)
+    except (TypeError, ValueError):
+        return ""
+    name = str(filename or "").strip()
+    if number <= 0 or not name:
+        return ""
+    return (
+        "https://mediafilez.forgecdn.net/files/"
+        f"{number // 1000}/{number % 1000}/{urllib.parse.quote(name, safe='')}"
+    )
 CF_CLASSES = {"mod": 6, "resourcepack": 12, "shader": 6552, "modpack": 4471}
 FOLDERS = {
     "mod": "mods",
@@ -436,7 +456,9 @@ class ModService:
             break
         if not chosen:
             raise ModError("Нет файла, совместимого с профилем")
-        url = chosen.get("downloadUrl")
+        url = chosen.get("downloadUrl") or curseforge_file_url(
+            chosen.get("id"), chosen.get("fileName")
+        )
         if not url:
             raise ModError("Автор мода запретил прямое скачивание через API CurseForge")
         folder = self._folder(profile, kind)

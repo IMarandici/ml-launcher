@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from .mods import curseforge_file_url
 from .tasks import TaskCancelled
 from .util import (
     UnsafeArchiveError,
@@ -371,6 +372,10 @@ class ArchiveService:
             item = files[0] if files else None
         if not isinstance(item, dict):
             raise ArchiveError("Не удалось найти файл сборки CurseForge")
+        if not item.get("downloadUrl"):
+            item["downloadUrl"] = curseforge_file_url(
+                item.get("id"), item.get("fileName")
+            )
         return item
 
     @staticmethod
