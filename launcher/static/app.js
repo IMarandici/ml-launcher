@@ -1283,12 +1283,7 @@ function renderMods(host) {
         <button class="btn btn-icon" id="modsReload" title="${esc(t("common.refresh"))}">${svg("refresh", 16)}</button>
       </div>
       <div id="cfKeyHint" class="hint" style="margin-bottom:12px" ${S.mods.provider === "curseforge" && !S.boot.config.curseforge_api_key_set ? "" : "hidden"}>${esc(t("mods.cf_key_hint"))} <button class="link-btn" id="goSettings">${esc(t("nav.settings"))}</button></div>
-      <div id="modsResults">${renderModResults()}</div>
-      <div class="section-gap"></div>
-      <div class="card" id="installedCard" ${S.mods.provider === "local" ? "hidden" : ""}>
-        <div class="card-title"><span>${esc(t("mods.installed"))}</span><span class="badge" id="installedCount">${S.mods.installed.length}</span></div>
-        <div id="installedBox">${renderInstalled()}</div>
-      </div>` : `
+      <div id="modsResults">${renderModResults()}</div>` : `
       <div class="empty">
         <div class="empty-icon">${svg("package", 34)}</div>
         <h3>${esc(t("profiles.empty"))}</h3>
@@ -1305,8 +1300,6 @@ function renderMods(host) {
       qsa("button", el("providerSeg")).forEach((b) => b.classList.toggle("active", b === btn));
       const hint = el("cfKeyHint");
       if (hint) hint.hidden = !(S.mods.provider === "curseforge" && !S.boot.config.curseforge_api_key_set);
-      const installedCard = el("installedCard");
-      if (installedCard) installedCard.hidden = S.mods.provider === "local";
       updateModsToolbar();
       S.mods.hits = [];
       S.mods.total = 0;
@@ -1466,35 +1459,6 @@ async function doSearch(reset = true) {
   }
 }
 
-function renderInstalled() {
-  if (!S.mods.installed.length) {
-    return `<p class="muted" style="font-size:12.5px">${esc(t("mods.installed_empty"))}</p>`;
-  }
-  return `
-    <table class="installed-table">
-      <thead><tr>
-        <th class="mod-icon-cell"></th>
-        <th>${esc(t("common.name"))}</th>
-        <th>${esc(t("mods.folder"))}</th>
-        <th>${esc(t("common.size"))}</th>
-        <th></th>
-      </tr></thead>
-      <tbody>${S.mods.installed.map((item) => {
-        const icon = S.mods.icons[`${item.provider}:${item.project_id}`] || "";
-        return `
-        <tr>
-          <td class="mod-icon-cell"><div class="mod-icon sm">${icon
-            ? `<img src="${esc(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
-            : svg("package", 18)}</div></td>
-          <td><div style="font-weight:600">${esc(item.name)}</div><div class="filename muted">${esc(item.filename)}</div></td>
-          <td><span class="badge">${esc(item.folder)}</span></td>
-          <td class="muted">${esc(fmtSize(item.size))}</td>
-          <td style="text-align:right"><button class="btn btn-sm btn-danger" data-remove-mod="${esc(item.file)}" data-name="${esc(item.name)}">${esc(t("mods.remove"))}</button></td>
-        </tr>`;
-      }).join("")}</tbody>
-    </table>`;
-}
-
 function bindModActions(root) {
   qsa("[data-install-mod]", root).forEach((btn) => {
     btn.addEventListener("click", () => installMod(btn.dataset.installMod, btn.dataset.name));
@@ -1585,15 +1549,6 @@ async function installMod(projectId, name, provider = S.mods.provider, kind = S.
   }
 }
 
-function paintInstalled(profileId) {
-  const box = el("installedBox");
-  if (!box) return;
-  box.innerHTML = renderInstalled();
-  const count = el("installedCount");
-  if (count) count.textContent = String(S.mods.installed.length);
-  bindRemoveMods(box, profileId);
-}
-
 async function loadInstalled(profileId) {
   if (!profileId) return;
   try {
@@ -1601,7 +1556,6 @@ async function loadInstalled(profileId) {
     if (S.mods.profileId !== profileId) return;
     S.mods.installed = data.mods || [];
     S.mods.icons = {};
-    paintInstalled(profileId);
     if (S.mods.provider === "local") paintModResults();
 
     // Иконки подгружаются отдельно (сервер кэширует их пачками), чтобы
@@ -1609,7 +1563,6 @@ async function loadInstalled(profileId) {
     api(`/api/profiles/${profileId}/mods/icons`).then((result) => {
       if (S.mods.profileId !== profileId) return;
       S.mods.icons = (result && result.icons) || {};
-      paintInstalled(profileId);
       if (S.mods.provider === "local") paintModResults();
     }).catch(() => { /* без иконок */ });
   } catch (err) { /* ignore */ }
