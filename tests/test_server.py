@@ -115,6 +115,7 @@ class ServerTest(unittest.TestCase):
         self.assertIn(".settings-details", text)
         self.assertIn(".color-details", text)
         self.assertIn(".pack-code-preview-list", text)
+        self.assertIn(".toast-action", text)
 
     def test_static_vendor_markdown_libs(self):
         for name in ("marked.min.js", "purify.min.js"):
@@ -158,6 +159,7 @@ class ServerTest(unittest.TestCase):
         self.assertIn("menu-open", text)
         self.assertIn("settings-details", text)
         self.assertIn("packPreviewInstall", text)
+        self.assertIn("data-toast-update", text)
 
     def test_steam_endpoints(self):
         self.app.steam.status = lambda: {

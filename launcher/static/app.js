@@ -471,7 +471,8 @@ function toast(kind, title, message = "", actionHtml = "", iconUrl = "") {
     node.style.opacity = "0";
     node.style.transition = "opacity .25s";
     setTimeout(() => node.remove(), 260);
-  }, kind === "error" ? 7000 : 4200);
+  }, kind === "error" ? 7000 : actionHtml ? 10000 : 4200);
+  return node;
 }
 
 /* ================================================================== modal */
@@ -3252,8 +3253,21 @@ async function checkForUpdates(manual) {
     if (S.boot) S.boot.update = S.update;
     renderUpdateBox(S.update);
     if (!manual && S.update.available) {
-      toast("info", t("settings.updates_found", { version: S.update.latest }),
-        t("settings.updates_found_hint"));
+      const note = toast(
+        "info",
+        t("settings.updates_found", { version: S.update.latest }),
+        t("settings.updates_found_hint"),
+        `<div class="toast-action">
+          <button class="btn btn-sm btn-primary" type="button" data-toast-update>
+            ${svg("download", 14)} ${esc(t("settings.updates_download"))}
+          </button>
+        </div>`
+      );
+      note?.querySelector("[data-toast-update]")?.addEventListener("click", (event) => {
+        event.stopPropagation();
+        event.currentTarget.disabled = true;
+        downloadUpdate();
+      });
     }
   } catch (err) {
     if (manual) renderUpdateBox({ ...currentUpdate(), error: err.message });
