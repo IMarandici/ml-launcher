@@ -1063,7 +1063,10 @@ function renderProfiles(host) {
       const wrap = btn.closest(".menu-wrap");
       const existing = qs(".dropdown", wrap);
       qsa(".dropdown", host).forEach((d) => d.remove());
+      qsa(".profile-card.menu-open", host).forEach((card) => card.classList.remove("menu-open"));
       if (existing) return;
+      const card = btn.closest(".profile-card");
+      if (card) card.classList.add("menu-open");
       const menu = document.createElement("div");
       menu.className = "dropdown";
       menu.innerHTML = `
@@ -1093,6 +1096,7 @@ function renderProfiles(host) {
         item.addEventListener("click", (ev) => {
           ev.stopPropagation();
           menu.remove();
+          card?.classList.remove("menu-open");
           handleProfileAction(item.dataset.profileAction, item.dataset.id);
         });
       });
@@ -4139,7 +4143,10 @@ async function init() {
   qsa(".nav-item").forEach((btn) => {
     btn.addEventListener("click", () => navigate(btn.dataset.view));
   });
-  document.addEventListener("click", () => qsa(".dropdown").forEach((d) => d.remove()));
+  document.addEventListener("click", () => {
+  qsa(".dropdown").forEach((d) => d.remove());
+  qsa(".profile-card.menu-open").forEach((card) => card.classList.remove("menu-open"));
+});
   el("brandMark")?.addEventListener("click", openAccountSwitcher);
 
   try {
