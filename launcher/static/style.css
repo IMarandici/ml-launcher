@@ -350,6 +350,13 @@ img { max-width: 100%; }
   display: flex;
   flex-direction: column;
   gap: 2px;
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.dropdown.dropdown-down {
+  top: calc(100% + 8px);
+  bottom: auto;
 }
 .dropdown button {
   border: 0;

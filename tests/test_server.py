@@ -110,6 +110,7 @@ class ServerTest(unittest.TestCase):
         self.assertIn(".task-card .task-icon", text)
         self.assertIn(".steam-summary", text)
         self.assertIn(".pack-code-box", text)
+        self.assertIn(".dropdown.dropdown-down", text)
 
     def test_static_vendor_markdown_libs(self):
         for name in ("marked.min.js", "purify.min.js"):
@@ -149,6 +150,7 @@ class ServerTest(unittest.TestCase):
         self.assertIn("pack-code/install", text)
         self.assertIn("openSteamModal", text)
         self.assertIn("steam/prepare", text)
+        self.assertIn("dropdown-down", text)
 
     def test_steam_endpoints(self):
         self.app.steam.status = lambda: {

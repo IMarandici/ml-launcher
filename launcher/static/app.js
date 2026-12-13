@@ -1076,6 +1076,19 @@ function renderProfiles(host) {
         <button data-profile-action="folder" data-id="${esc(btn.dataset.id)}">${svg("folder", 15)} ${esc(t("profiles.open_folder"))}</button>
         <button class="danger" data-profile-action="delete" data-id="${esc(btn.dataset.id)}">${svg("trash", 15)} ${esc(t("profiles.delete"))}</button>`;
       wrap.appendChild(menu);
+      // Меню по умолчанию раскрывается вверх. Для первого ряда места сверху
+      // не хватает — тогда раскрываем вниз и ограничиваем высоту экраном.
+      const rect = btn.getBoundingClientRect();
+      const above = rect.top - 12;
+      const below = window.innerHeight - rect.bottom - 12;
+      const menuHeight = menu.offsetHeight;
+      const openDown = below >= menuHeight || below > above;
+      if (openDown) menu.classList.add("dropdown-down");
+      const available = openDown ? below : above;
+      if (available < menuHeight) {
+        menu.style.maxHeight = `${Math.max(120, available)}px`;
+        menu.style.overflowY = "auto";
+      }
       qsa("[data-profile-action]", menu).forEach((item) => {
         item.addEventListener("click", (ev) => {
           ev.stopPropagation();
