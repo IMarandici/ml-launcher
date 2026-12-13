@@ -3399,12 +3399,61 @@ async function previewPackCode(code) {
       body: { code: trimmed },
     });
     const manifest = data.manifest || {};
-    toast("info", t("backups.code_summary", {
-      name: manifest.name || "",
-      mods: manifest.mods || 0,
-      mc: manifest.mc || "",
-      loader: manifest.loader || "",
-    }));
+    const mods = data.mods || [];
+    const skipped = data.skipped || manifest.skipped || [];
+    const name = manifest.name || t("backups.code_preview_title");
+    const loader = [manifest.loader || "vanilla", manifest.loader_version]
+      .filter(Boolean).join(" ");
+    const icon = /^https?:\/\//i.test(manifest.icon || "")
+      ? `<div class="mod-icon"><img src="${esc(manifest.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer"></div>`
+      : `<div class="mod-icon">${svg("package", 22)}</div>`;
+    const kinds = ["mod", "resourcepack", "shader"];
+    const groups = kinds.map((kind) => ({
+      kind,
+      items: mods.filter((item) => (item.kind || "mod") === kind),
+    })).filter((group) => group.items.length);
+    const list = groups.map((group) => `
+      <div class="pack-code-preview-group">
+        <div class="pack-code-preview-group-title">
+          ${esc(t(`mods.kind.${group.kind}`))}
+          <span class="badge">${group.items.length}</span>
+        </div>
+        ${group.items.map((item) => {
+          const provider = item.provider === "curseforge" ? "CurseForge"
+            : item.provider === "modrinth" ? "Modrinth" : (item.provider || "");
+          const version = item.version_id || t("backups.code_latest_version");
+          return `<div class="pack-code-preview-item">
+            <span class="pack-code-preview-name">${esc(item.filename || item.project_id || "")}</span>
+            <span class="pack-code-preview-meta">${esc(provider)} · ${esc(version)}</span>
+          </div>`;
+        }).join("")}
+      </div>`).join("");
+    const root = openModal({
+      title: t("backups.code_preview_title"),
+      wide: true,
+      body: `
+        <div class="pack-detail-head">
+          ${icon}
+          <div style="min-width:0">
+            <h3>${esc(name)}</h3>
+            <div class="pack-badges">
+              <span class="badge">MC ${esc(manifest.mc || "")}</span>
+              <span class="badge">${esc(loader)}</span>
+              <span class="badge">${esc(t("backups.code_files"))}: ${Number(manifest.mods || mods.length)}</span>
+            </div>
+          </div>
+        </div>
+        <p class="hint">${esc(t("backups.code_preview_hint"))}</p>
+        ${list ? `<div class="pack-code-preview-list">${list}</div>`
+          : `<p class="hint">${esc(t("backups.code_empty"))}</p>`}
+        ${skipped.length ? `<p class="hint">${esc(t("backups.code_skipped_names", { names: skipped.join(", ") }))}</p>` : ""}`,
+      footer: `<button class="btn" data-modal-close>${esc(t("common.close"))}</button>
+        <button class="btn btn-primary" id="packPreviewInstall">${svg("download", 15)} ${esc(t("backups.code_install_this"))}</button>`,
+    });
+    root.querySelector("#packPreviewInstall")?.addEventListener("click", () => {
+      closeModal();
+      installPackCode(trimmed);
+    });
   } catch (err) {
     toast("error", t("backups.code_invalid"), err.message);
   }

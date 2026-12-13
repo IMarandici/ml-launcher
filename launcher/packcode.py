@@ -199,6 +199,7 @@ class PackCodeService:
         manifest = decode_pack(code)
         return {
             "manifest": manifest_summary(manifest),
+            "mods": list(manifest.get("mods") or []),
             "skipped": list(manifest.get("skipped") or []),
         }
 

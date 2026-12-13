@@ -114,6 +114,7 @@ class ServerTest(unittest.TestCase):
         self.assertIn(".profile-card.menu-open", text)
         self.assertIn(".settings-details", text)
         self.assertIn(".color-details", text)
+        self.assertIn(".pack-code-preview-list", text)
 
     def test_static_vendor_markdown_libs(self):
         for name in ("marked.min.js", "purify.min.js"):
@@ -156,6 +157,7 @@ class ServerTest(unittest.TestCase):
         self.assertIn("dropdown-down", text)
         self.assertIn("menu-open", text)
         self.assertIn("settings-details", text)
+        self.assertIn("packPreviewInstall", text)
 
     def test_steam_endpoints(self):
         self.app.steam.status = lambda: {
@@ -207,6 +209,8 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(preview["manifest"]["name"], "Code Pack")
         self.assertEqual(preview["manifest"]["mods"], 1)
+        self.assertEqual(len(preview["mods"]), 1)
+        self.assertEqual(preview["mods"][0]["filename"], "sodium.jar")
 
         status, error = self.json("POST", "/api/pack-code/preview", {"code": "bad"})
         self.assertEqual(status, 400)

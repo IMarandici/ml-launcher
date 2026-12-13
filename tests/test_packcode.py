@@ -51,6 +51,9 @@ class PackCodeTest(unittest.TestCase):
         self.assertEqual(decoded["loader"], "forge")
         self.assertEqual(len(decoded["mods"]), 3)
         self.assertEqual(decoded["mods"][1]["version_id"], "9882487")
+        preview = self.app.packcode.preview(built["code"])
+        self.assertEqual(len(preview["mods"]), 3)
+        self.assertEqual(preview["mods"][0]["filename"], "sodium.jar")
 
     def test_install_creates_profile_and_installs_exact_versions(self):
         built = self.app.packcode.build(self.profile["id"])
