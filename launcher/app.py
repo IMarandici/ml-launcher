@@ -9,7 +9,6 @@ from . import APP_NAME, USER_AGENT, __version__
 from .accounts import AccountService
 from .archive import ArchiveService
 from .config import Config
-from .friends import FriendsService
 from .i18n import I18n
 from .java import JavaService
 from .launch import LaunchService
@@ -29,6 +28,11 @@ class App:
     def __init__(self, root: str | Path, *, user_agent: str = USER_AGENT):
         self.paths = Paths(root)
         self.paths.prepare()
+        # Система друзей удалена; старый файл с кодами и ключами больше не нужен.
+        try:
+            (self.paths.root / "friends.json").unlink(missing_ok=True)
+        except OSError:
+            pass
         self.config = Config(self.paths.config_file)
         # Аргументы запуска нужны, чтобы обновление перезапустило лаунчер
         # с тем же ROOT_DIR и режимом окна.
@@ -50,7 +54,6 @@ class App:
         self.mods = ModService(self)
         self.archive = ArchiveService(self)
         self.packcode = PackCodeService(self)
-        self.friends = FriendsService(self)
         self.steam = SteamService(self)
         self.launch = LaunchService(self)
         self.updates = UpdateService(self)
@@ -90,6 +93,5 @@ class App:
             "installed_versions": self.minecraft.installed(),
             "java_runtimes": self.java.installed(),
             "running": self.launch.running(),
-            "friends": {"enabled": self.friends.running},
             "tasks": self.tasks.list()[:10],
         }

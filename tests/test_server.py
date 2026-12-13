@@ -108,8 +108,8 @@ class ServerTest(unittest.TestCase):
         self.assertIn("background-attachment: fixed", text)
         # Иконка проекта в карточке задачи должна обрезаться по размеру.
         self.assertIn(".task-card .task-icon", text)
-        self.assertIn(".friends-layout", text)
-        self.assertIn(".steam-status-grid", text)
+        self.assertIn(".steam-summary", text)
+        self.assertIn(".pack-code-box", text)
 
     def test_static_vendor_markdown_libs(self):
         for name in ("marked.min.js", "purify.min.js"):
@@ -145,10 +145,8 @@ class ServerTest(unittest.TestCase):
         self.assertIn("task.clientName", text)
         self.assertIn("mods.install_started_resourcepack", text)
         self.assertIn("mods.install_started_shader", text)
-        # Друзья и код сборки: разметка и вызовы API.
-        self.assertIn("renderFriends", text)
+        # Код сборки и Steam: разметка и вызовы API.
         self.assertIn("pack-code/install", text)
-        self.assertIn("friendToggle", text)
         self.assertIn("openSteamModal", text)
         self.assertIn("steam/prepare", text)
 
@@ -180,31 +178,6 @@ class ServerTest(unittest.TestCase):
         status, data = self.json("GET", f"/api/profiles/{profile['id']}/steam")
         self.assertEqual(status, 200)
         self.assertTrue(data["ready"])
-
-    def test_launch_accepts_server_address(self):
-        profile = self.app.profiles.create({
-            "name": "Server pack", "mc_version": "1.20.1",
-        })
-        seen = {}
-        self.app.launch.launch = lambda profile_id, server=None: seen.update({
-            "profile_id": profile_id, "server": server,
-        }) or {"pid": 1}
-        status, data = self.json(
-            "POST", f"/api/profiles/{profile['id']}/launch",
-            {"server": "play.example.org:25565"},
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(seen["profile_id"], profile["id"])
-        self.assertEqual(seen["server"], "play.example.org:25565")
-        self.assertEqual(self.app.friends.info()["server"], "play.example.org:25565")
-
-    def test_friends_endpoint_disabled_by_default(self):
-        status, data = self.json("GET", "/api/friends")
-        self.assertEqual(status, 200)
-        friends = data["friends"]
-        self.assertFalse(friends["enabled"])
-        self.assertTrue(friends["code"].startswith("MLF1:"))
-        self.assertEqual(friends["friends"], [])
 
     def test_pack_code_endpoints(self):
         profile = self.app.profiles.create({

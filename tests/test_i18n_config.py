@@ -44,9 +44,7 @@ class I18nTest(unittest.TestCase):
     def test_missing_key_returns_key(self):
         self.assertEqual(self.i18n.t("no.such.key"), "no.such.key")
 
-    def test_friends_navigation_is_translated(self):
-        self.assertEqual(self.i18n.t("nav.friends"), "Друзья")
-        self.assertEqual(self.i18n.t("nav.friends", lang="en"), "Friends")
+    def test_steam_labels_are_translated(self):
         self.assertEqual(self.i18n.t("profiles.steam"), "Играть через Steam")
         self.assertEqual(self.i18n.t("steam.play", lang="en"), "Play via Steam")
 

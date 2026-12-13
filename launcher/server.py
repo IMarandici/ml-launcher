@@ -19,7 +19,6 @@ from typing import Any, Callable
 from .accounts import AuthError
 from .app import App
 from .archive import ArchiveError
-from .friends import FriendsError
 from .net import DEFAULT_MIRROR
 from .mods import ModError
 from .packcode import PackCodeError
@@ -361,53 +360,6 @@ def dispatch(h: "BaseHTTPRequestHandler", state: ServerState, method: str,
         except SteamError as exc:
             raise ApiError(str(exc)) from exc
 
-    # -------------------------------------------------------------- friends
-    if parts == ["friends"] and method == "GET":
-        try:
-            return {"friends": app.friends.public(force=_flag(query, "force"))}
-        except FriendsError as exc:
-            raise ApiError(str(exc)) from exc
-
-    if parts == ["friends", "settings"] and method == "POST":
-        try:
-            return {"friends": app.friends.configure(body)}
-        except FriendsError as exc:
-            raise ApiError(str(exc)) from exc
-
-    if parts == ["friends", "add"] and method == "POST":
-        try:
-            friend = app.friends.add_friend(str(body.get("code") or ""))
-        except FriendsError as exc:
-            raise ApiError(str(exc)) from exc
-        return {"friend": friend, "friends": app.friends.public()}
-
-    if parts == ["friends", "remove"] and method == "POST":
-        try:
-            app.friends.remove_friend(str(body.get("id") or ""))
-        except FriendsError as exc:
-            raise ApiError(str(exc)) from exc
-        return {"removed": True, "friends": app.friends.public()}
-
-    if parts == ["friends", "invite"] and method == "POST":
-        try:
-            invite = app.friends.make_invite(
-                str(body.get("id") or ""),
-                str(body.get("server") or ""),
-                message=str(body.get("message") or ""),
-                profile_id=str(body.get("profile_id") or "") or None,
-            )
-        except FriendsError as exc:
-            raise ApiError(str(exc)) from exc
-        return {"invite": invite, "friends": app.friends.public()}
-
-    if parts == ["friends", "invite", "clear"] and method == "POST":
-        app.friends.clear_invite()
-        return {"cleared": True}
-
-    if parts == ["friends", "invite", "dismiss"] and method == "POST":
-        app.friends.dismiss_invite(str(body.get("invite_id") or ""))
-        return {"dismissed": True}
-
     if parts == ["pack-code", "preview"] and method == "POST":
         try:
             return app.packcode.preview(str(body.get("code") or ""))
@@ -459,20 +411,10 @@ def dispatch(h: "BaseHTTPRequestHandler", state: ServerState, method: str,
             task = _submit_install(app, profile_id)
             return {"task": task.to_dict()}
         if action == "launch" and method == "POST":
-            server = str(body.get("server") or "").strip()
-            if server:
-                try:
-                    server = app.friends.validate_server(server)
-                except FriendsError as exc:
-                    raise ApiError(str(exc)) from exc
             try:
-                info = app.launch.launch(profile_id, server=server or None)
+                info = app.launch.launch(profile_id)
             except Exception as exc:  # noqa: BLE001
                 raise ApiError(str(exc)) from exc
-            try:
-                app.friends.set_server(server, profile_id)
-            except FriendsError:
-                pass
             return {"launch": info}
         if action == "pack-code" and method == "GET":
             try:

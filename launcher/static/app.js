@@ -47,11 +47,6 @@ const S = {
     loading: false,
   },
   backupProfileId: null,
-  friends: {
-    data: null,
-    loading: false,
-    timer: null,
-  },
 };
 
 const ICONS = {
@@ -659,8 +654,6 @@ async function pollTasks() {
         clientName: old ? old.clientName : "",
         clientIcon: old ? old.clientIcon : "",
         clientFile: old ? old.clientFile : "",
-        clientServer: old ? old.clientServer : "",
-        clientAutoLaunch: old ? old.clientAutoLaunch : false,
       };
       S.tasks.set(task.id, merged);
       if (fresh.status !== "running" && fresh.status !== "queued") {
@@ -733,8 +726,6 @@ function openTaskLog(taskId) {
         clientName: old ? old.clientName : "",
         clientIcon: old ? old.clientIcon : "",
         clientFile: old ? old.clientFile : "",
-        clientServer: old ? old.clientServer : "",
-        clientAutoLaunch: old ? old.clientAutoLaunch : false,
       };
       S.tasks.set(taskId, merged);
       if (fresh.status !== "running" && fresh.status !== "queued") {
@@ -795,12 +786,8 @@ function handleTaskFinished(task) {
       const result = task.result || {};
       const name = result.profile_name || task.clientName || "";
       const skipped = (result.skipped || []).length;
-      const doneKey = task.clientAutoLaunch ? "friends.pack_installed" : "backups.code_done";
-      toast("success", t(doneKey), name, skipped
-        ? t("friends.share_skipped", { count: skipped }) : "", task.clientIcon || "");
-      if (task.clientAutoLaunch && result.profile_id) {
-        refreshProfiles().then(() => launchProfile(result.profile_id, task.clientServer || ""));
-      }
+      toast("success", t("backups.code_done"), name, skipped
+        ? t("backups.code_skipped", { count: skipped }) : "", task.clientIcon || "");
     } else if (task.kind === "mods-update") {
       toast("success", t("mods.updated_done"), task.clientName || "", "",
         task.clientIcon || "");
@@ -984,7 +971,6 @@ async function loadVersions() {
 /* ================================================================== routing */
 function navigate(view) {
   S.view = view;
-  if (view !== "friends") stopFriendsPoll();
   qsa(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   renderView();
 }
@@ -994,7 +980,6 @@ function renderView() {
   const host = el("view");
   if (S.view === "profiles") renderProfiles(host);
   else if (S.view === "mods") renderMods(host);
-  else if (S.view === "friends") renderFriends(host);
   else if (S.view === "accounts") renderAccounts(host);
   else if (S.view === "settings") renderSettings(host);
   else if (S.view === "backups") renderBackups(host);
@@ -1205,16 +1190,13 @@ async function handleProfileAction(action, id) {
   }
 }
 
-async function launchProfile(id, server = "") {
+async function launchProfile(id) {
   try {
-    await api(`/api/profiles/${id}/launch`, {
-      method: "POST",
-      body: server ? { server } : {},
-    });
+    await api(`/api/profiles/${id}/launch`, { method: "POST" });
     const profile = (S.profiles || []).find((item) => item.id === id) || {};
     S.running[id] = true;
-    toast("success", server ? t("friends.launching") : t("profiles.launch_started"),
-      profile.name || "", "", profile.icon || "");
+    toast("success", t("profiles.launch_started"), profile.name || "", "",
+      profile.icon || "");
     showLogs(id);
     setTimeout(refreshProfiles, 1500);
   } catch (err) {
@@ -3331,369 +3313,6 @@ async function saveSettings(silent = false) {
   }
 }
 
-/* ================================================================== friends */
-function stopFriendsPoll() {
-  if (S.friends.timer) {
-    clearInterval(S.friends.timer);
-    S.friends.timer = null;
-  }
-}
-
-function startFriendsPoll() {
-  stopFriendsPoll();
-  S.friends.timer = setInterval(() => {
-    if (S.view !== "friends") {
-      stopFriendsPoll();
-      return;
-    }
-    refreshFriends(true, true);
-  }, 7000);
-}
-
-async function refreshFriends(force = false, silent = false) {
-  if (S.friends.loading) return;
-  S.friends.loading = true;
-  try {
-    const data = await api(`/api/friends${force ? "?force=1" : ""}`);
-    S.friends.data = data.friends || data;
-    if (S.view === "friends") paintFriends();
-  } catch (err) {
-    if (!silent) toast("error", t("common.error"), err.message);
-  } finally {
-    S.friends.loading = false;
-  }
-}
-
-function friendInitials(name) {
-  return String(name || "?").trim().slice(0, 2).toUpperCase();
-}
-
-function friendStatus(friend) {
-  if (friend.online) {
-    return `<span class="badge green"><span class="dot"></span>${esc(t("friends.online"))}</span>`;
-  }
-  return `<span class="badge">${esc(t("friends.offline"))}</span>`;
-}
-
-function renderFriendsList(data) {
-  const friends = (data && data.friends) || [];
-  if (!friends.length) {
-    return `<div class="empty" style="padding:26px">
-      <div class="empty-icon">${svg("users", 30)}</div>
-      <p>${esc(t("friends.empty"))}</p>
-      <p class="hint">${esc(t("friends.empty_hint"))}</p>
-    </div>`;
-  }
-  return friends.map((friend) => {
-    const profile = friend.profile || {};
-    const where = [
-      profile.name ? `${esc(t(friend.playing ? "friends.playing" : "friends.build"))}: ${esc(profile.name)}` : "",
-      friend.server ? `${esc(t("friends.server"))}: ${esc(friend.server)}` : "",
-    ].filter(Boolean).join(" · ");
-    const invite = friend.invite;
-    const inviteHtml = invite ? `
-      <div class="friend-invite">
-        <div class="friend-invite-title">${svg("spark", 15)} ${esc(t("friends.invite_incoming", { name: friend.name }))}</div>
-        <div class="friend-invite-meta">${esc(t("friends.invite_pack", { name: invite.profile_name || "—" }))}</div>
-        <div class="friend-invite-meta">${esc(t("friends.invite_server_value", { server: invite.server || "—" }))}</div>
-        ${invite.message ? `<div class="friend-invite-message">${esc(invite.message)}</div>` : ""}
-        <div class="friend-invite-actions">
-          <button class="btn btn-sm btn-primary" data-friend-action="accept" data-friend="${esc(friend.id)}">${svg("play", 14)} ${esc(t("friends.invite_accept"))}</button>
-          <button class="btn btn-sm" data-friend-action="decline" data-friend="${esc(friend.id)}">${esc(t("friends.invite_decline"))}</button>
-        </div>
-      </div>` : "";
-    return `
-      <div class="friend-card ${friend.online ? "online" : ""}" data-friend-id="${esc(friend.id)}">
-        <div class="friend-avatar">${esc(friendInitials(friend.name))}<span class="friend-dot ${friend.online ? "on" : ""}"></span></div>
-        <div class="friend-main">
-          <div class="friend-name-row">
-            <strong>${esc(friend.name)}</strong>
-            ${friendStatus(friend)}
-          </div>
-          <div class="friend-meta">${esc(friend.address)}${friend.version ? ` · ML ${esc(friend.version)}` : ""}</div>
-          ${where ? `<div class="friend-meta">${where}</div>` : ""}
-          ${!friend.online && friend.last_seen ? `<div class="friend-meta">${esc(t("friends.last_seen"))}: ${esc(fmtDate(friend.last_seen, true))}</div>` : ""}
-          ${friend.error && !friend.online ? `<div class="friend-error">${esc(friend.error)}</div>` : ""}
-          ${inviteHtml}
-        </div>
-        <div class="friend-actions">
-          <button class="btn btn-sm btn-primary" data-friend-action="invite" data-friend="${esc(friend.id)}">${svg("play", 14)} ${esc(t("friends.invite"))}</button>
-          <button class="btn btn-sm btn-danger" data-friend-action="remove" data-friend="${esc(friend.id)}">${esc(t("friends.remove"))}</button>
-        </div>
-      </div>`;
-  }).join("");
-}
-
-function renderFriends(host) {
-  const data = S.friends.data || {};
-  host.innerHTML = `
-    <div class="page-head">
-      <div>
-        <h1>${esc(t("friends.title"))}</h1>
-        <p class="sub">${esc(t("friends.subtitle"))}</p>
-      </div>
-      <div class="head-actions">
-        <button class="btn" id="friendsRefresh">${svg("refresh", 15)} ${esc(t("common.refresh"))}</button>
-      </div>
-    </div>
-    <div class="friends-layout">
-      <section class="card">
-        <div class="card-title">
-          <span>${esc(t("friends.my_code"))}</span>
-          <span id="friendStatusBadge" class="badge">${esc(data.enabled ? t("friends.enabled") : t("friends.disabled"))}</span>
-        </div>
-        <p class="hint">${esc(t("friends.my_code_hint"))}</p>
-        <div class="friends-code-row">
-          <code class="friends-code" id="friendCodeText">${esc(data.code || "…")}</code>
-          <button class="btn btn-sm" id="friendCopyCode">${svg("copy", 14)} ${esc(t("common.copy"))}</button>
-        </div>
-        <div class="friends-settings-grid">
-          <div class="field">
-            <label>${esc(t("friends.port"))}</label>
-            <input class="input" id="friendPort" type="number" min="1" max="65535" value="${esc(data.port || "")}">
-          </div>
-          <div class="field">
-            <label>${esc(t("friends.external_host"))}</label>
-            <input class="input" id="friendHost" placeholder="${esc(data.local_ip || t("friends.external_ph"))}" value="${esc(data.advertise_host || "")}">
-          </div>
-        </div>
-        <div class="friends-address">
-          <span>${esc(t("friends.address"))}:</span>
-          <strong id="friendAddress">${esc(data.address || "…")}</strong>
-        </div>
-        <p class="hint" id="friendLanHint" ${data.suggested_server ? "" : "hidden"}>${data.suggested_server ? esc(t("friends.lan_hint", { server: data.suggested_server })) : ""}</p>
-        <div class="friends-actions-row">
-          <button class="btn ${data.enabled ? "btn-danger" : "btn-primary"}" id="friendToggle">
-            ${svg(data.enabled ? "stop" : "play", 15)} ${esc(data.enabled ? t("friends.disable") : t("friends.enable"))}
-          </button>
-          <button class="btn" id="friendSaveSettings">${esc(t("common.save"))}</button>
-        </div>
-        <p class="hint">${esc(t("friends.connection_hint"))}</p>
-        <p class="hint">${esc(t("friends.external_hint"))}</p>
-        <p class="hint">${esc(t("friends.token_warning"))}</p>
-        <p class="hint">${esc(t("friends.http_warning"))}</p>
-      </section>
-      <section class="card">
-        <div class="card-title"><span>${esc(t("friends.add_title"))}</span></div>
-        <textarea class="input friends-add-code" id="friendAddCode" rows="5" placeholder="${esc(t("friends.add_ph"))}"></textarea>
-        <div class="friends-actions-row">
-          <button class="btn btn-primary" id="friendAddBtn">${svg("plus", 15)} ${esc(t("friends.add"))}</button>
-        </div>
-        <p class="hint">${esc(t("friends.empty_hint"))}</p>
-      </section>
-    </div>
-    <div class="section-gap"></div>
-    <section class="card">
-      <div class="card-title">
-        <span>${esc(t("friends.title"))} <span class="badge" id="friendsCount">${(data.friends || []).length}</span></span>
-      </div>
-      <div id="friendsList">${renderFriendsList(data)}</div>
-    </section>`;
-
-  el("friendsRefresh")?.addEventListener("click", () => refreshFriends(true));
-  el("friendCopyCode")?.addEventListener("click", async () => {
-    const code = (S.friends.data && S.friends.data.code) || "";
-    if (await copyText(code)) toast("success", t("common.copied"), t("friends.code"));
-    else toast("error", t("common.error"), t("accounts.copy_failed"));
-  });
-  el("friendToggle")?.addEventListener("click", () => {
-    saveFriendSettings({ enabled: !(S.friends.data && S.friends.data.enabled) });
-  });
-  el("friendSaveSettings")?.addEventListener("click", () => saveFriendSettings());
-  el("friendAddBtn")?.addEventListener("click", addFriendFromInput);
-  el("friendsList")?.addEventListener("click", handleFriendListClick);
-  paintFriends();
-  refreshFriends(true, true);
-  startFriendsPoll();
-}
-
-async function saveFriendSettings(extra = {}) {
-  const port = Number((el("friendPort") && el("friendPort").value) || 0);
-  const host = (el("friendHost") && el("friendHost").value || "").trim();
-  try {
-    const data = await api("/api/friends/settings", {
-      method: "POST",
-      body: {
-        enabled: extra.enabled !== undefined
-          ? extra.enabled
-          : !!(S.friends.data && S.friends.data.enabled),
-        port: port || (S.friends.data && S.friends.data.port) || 8899,
-        advertise_host: host,
-      },
-    });
-    S.friends.data = data.friends;
-    toast("success", t("friends.settings_saved"));
-    if (S.view === "friends") paintFriends();
-  } catch (err) {
-    toast("error", t("friends.enable_error"), err.message);
-  }
-}
-
-async function addFriendFromInput() {
-  const input = el("friendAddCode");
-  const code = (input && input.value || "").trim();
-  if (!code) return;
-  try {
-    const data = await api("/api/friends/add", { method: "POST", body: { code } });
-    S.friends.data = data.friends;
-    if (input) input.value = "";
-    toast("success", t("friends.added"), (data.friend && data.friend.name) || "");
-    paintFriends();
-  } catch (err) {
-    toast("error", t("common.error"), err.message);
-  }
-}
-
-function paintFriends() {
-  const data = S.friends.data;
-  if (!data || S.view !== "friends") return;
-  const code = el("friendCodeText");
-  if (code) code.textContent = data.code || "";
-  const address = el("friendAddress");
-  if (address) address.textContent = data.address || "";
-  const lanHint = el("friendLanHint");
-  if (lanHint) {
-    lanHint.hidden = !data.suggested_server;
-    lanHint.textContent = data.suggested_server
-      ? t("friends.lan_hint", { server: data.suggested_server }) : "";
-  }
-  const badge = el("friendStatusBadge");
-  if (badge) {
-    badge.textContent = data.enabled ? t("friends.enabled") : t("friends.disabled");
-    badge.className = `badge ${data.enabled ? "green" : ""}`.trim();
-  }
-  const port = el("friendPort");
-  if (port && document.activeElement !== port) port.value = data.port || "";
-  const host = el("friendHost");
-  if (host && document.activeElement !== host) host.value = data.advertise_host || "";
-  const toggle = el("friendToggle");
-  if (toggle) {
-    toggle.className = `btn ${data.enabled ? "btn-danger" : "btn-primary"}`;
-    toggle.innerHTML = `${svg(data.enabled ? "stop" : "play", 15)} ${esc(data.enabled ? t("friends.disable") : t("friends.enable"))}`;
-  }
-  const list = el("friendsList");
-  if (list) list.innerHTML = renderFriendsList(data);
-  const count = el("friendsCount");
-  if (count) count.textContent = String((data.friends || []).length);
-}
-
-function handleFriendListClick(event) {
-  const btn = event.target.closest("[data-friend-action]");
-  if (!btn) return;
-  const data = S.friends.data || {};
-  const friend = (data.friends || []).find((item) => item.id === btn.dataset.friend);
-  if (!friend) return;
-  if (btn.dataset.friendAction === "invite") openFriendInvite(friend);
-  else if (btn.dataset.friendAction === "remove") {
-    confirmDialog(t("friends.remove_confirm", { name: friend.name }), async () => {
-      try {
-        const result = await api("/api/friends/remove", { method: "POST", body: { id: friend.id } });
-        S.friends.data = result.friends;
-        toast("success", t("friends.removed"), friend.name);
-        paintFriends();
-      } catch (err) { toast("error", t("common.error"), err.message); }
-    });
-  } else if (btn.dataset.friendAction === "accept") acceptFriendInvite(friend);
-  else if (btn.dataset.friendAction === "decline") declineFriendInvite(friend);
-}
-
-function openFriendInvite(friend) {
-  const profiles = S.profiles || [];
-  if (!profiles.length) {
-    toast("error", t("common.error"), t("friends.no_profiles"));
-    return;
-  }
-  const data = S.friends.data || {};
-  const selected = data.profile_id || (profiles[0] && profiles[0].id) || "";
-  const root = openModal({
-    title: t("friends.invite_title", { name: friend.name }),
-    body: `
-      <div class="field">
-        <label>${esc(t("friends.invite_profile"))}</label>
-        <select class="select" id="inviteProfile">
-          ${profiles.map((profile) => `<option value="${esc(profile.id)}" ${profile.id === selected ? "selected" : ""}>${esc(profile.name)} · ${esc(profile.mc_version)}</option>`).join("")}
-        </select>
-      </div>
-      <div class="field">
-        <label>${esc(t("friends.invite_server"))}</label>
-        <input class="input" id="inviteServer" placeholder="${esc(t("friends.invite_server_ph"))}" value="${esc(data.server || data.suggested_server || "")}">
-        ${data.suggested_server && !data.server ? `<p class="hint">${esc(t("friends.lan_hint", { server: data.suggested_server }))}</p>` : ""}
-      </div>
-      <div class="field">
-        <label>${esc(t("friends.invite_message"))}</label>
-        <input class="input" id="inviteMessage" maxlength="200" placeholder="${esc(t("friends.invite_message_ph"))}">
-      </div>
-      <p class="hint">${esc(t("friends.connection_hint"))}</p>`,
-    footer: `<button class="btn" data-modal-close>${esc(t("common.cancel"))}</button>
-      <button class="btn btn-primary" id="inviteSend">${svg("play", 15)} ${esc(t("friends.invite_send"))}</button>`,
-  });
-  root.querySelector("#inviteSend")?.addEventListener("click", async () => {
-    const server = (root.querySelector("#inviteServer")?.value || "").trim();
-    if (!server) {
-      toast("error", t("common.error"), t("friends.server_required"));
-      return;
-    }
-    try {
-      const result = await api("/api/friends/invite", {
-        method: "POST",
-        body: {
-          id: friend.id,
-          server,
-          profile_id: root.querySelector("#inviteProfile")?.value || "",
-          message: (root.querySelector("#inviteMessage")?.value || "").trim(),
-        },
-      });
-      S.friends.data = result.friends;
-      closeModal();
-      toast("success", t("friends.invite_sent"), friend.name, "", "");
-      paintFriends();
-    } catch (err) {
-      toast("error", t("common.error"), err.message);
-    }
-  });
-}
-
-async function declineFriendInvite(friend) {
-  const invite = friend.invite;
-  if (!invite) return;
-  try {
-    await api("/api/friends/invite/dismiss", {
-      method: "POST",
-      body: { invite_id: invite.id },
-    });
-  } catch (err) { /* покажем следующее обновление */ }
-  if (friend) delete friend.invite;
-  paintFriends();
-}
-
-async function acceptFriendInvite(friend) {
-  const invite = friend.invite;
-  if (!invite || !invite.pack_code) return;
-  try {
-    const name = `${invite.profile_name || friend.name} · друг`;
-    const data = await api("/api/pack-code/install", {
-      method: "POST",
-      body: { code: invite.pack_code, name },
-    });
-    trackTask({
-      ...data.task,
-      clientName: invite.profile_name || friend.name,
-      clientIcon: invite.profile_icon || "",
-      clientServer: invite.server || "",
-      clientAutoLaunch: true,
-    });
-    toast("success", t("friends.pack_installing"), invite.profile_name || friend.name);
-    await api("/api/friends/invite/dismiss", {
-      method: "POST",
-      body: { invite_id: invite.id },
-    }).catch(() => {});
-    delete friend.invite;
-    paintFriends();
-  } catch (err) {
-    toast("error", t("common.error"), err.message);
-  }
-}
-
 /* ---------------------------------------------------------- build codes */
 async function shareProfileCode(profileId) {
   const profile = (S.profiles || []).find((item) => item.id === profileId) || {};
@@ -3702,25 +3321,25 @@ async function shareProfileCode(profileId) {
     const manifest = data.manifest || {};
     const skipped = (data.skipped || []).length;
     const root = openModal({
-      title: t("friends.share_title", { name: profile.name || manifest.name || "" }),
+      title: t("backups.code_share_title", { name: profile.name || manifest.name || "" }),
       wide: true,
       body: `
-        <p class="hint">${esc(t("friends.share_profile_hint"))}</p>
-        <textarea class="input friends-code-box" id="sharePackCode" rows="6" readonly>${esc(data.code || "")}</textarea>
-        <div class="friends-address">
-          <span>${esc(t("friends.code_summary", {
+        <p class="hint">${esc(t("backups.code_share_hint"))}</p>
+        <textarea class="input pack-code-box" id="sharePackCode" rows="6" readonly>${esc(data.code || "")}</textarea>
+        <div class="pack-code-summary">
+          <span>${esc(t("backups.code_summary", {
             name: manifest.name || profile.name || "",
             mods: manifest.mods || 0,
             mc: manifest.mc || "",
             loader: manifest.loader || "",
           }))}</span>
         </div>
-        ${skipped ? `<p class="hint">${esc(t("friends.share_skipped", { count: skipped }))}</p>` : ""}`,
+        ${skipped ? `<p class="hint">${esc(t("backups.code_skipped", { count: skipped }))}</p>` : ""}`,
       footer: `<button class="btn" data-modal-close>${esc(t("common.close"))}</button>
-        <button class="btn btn-primary" id="sharePackCopy">${svg("copy", 15)} ${esc(t("friends.share_copy"))}</button>`,
+        <button class="btn btn-primary" id="sharePackCopy">${svg("copy", 15)} ${esc(t("backups.code_share_copy"))}</button>`,
     });
     root.querySelector("#sharePackCopy")?.addEventListener("click", async () => {
-      if (await copyText(data.code || "")) toast("success", t("friends.share_copied"));
+      if (await copyText(data.code || "")) toast("success", t("backups.code_share_copied"));
       else toast("error", t("common.error"), t("accounts.copy_failed"));
     });
   } catch (err) {
@@ -3737,7 +3356,7 @@ async function installPackCode(code, name = "") {
       body: { code: trimmed, name: name || "" },
     });
     trackTask(data.task);
-    toast("success", t("friends.code_started"));
+    toast("success", t("backups.code_started"));
     return true;
   } catch (err) {
     toast("error", t("backups.code_invalid"), err.message);
@@ -3754,7 +3373,7 @@ async function previewPackCode(code) {
       body: { code: trimmed },
     });
     const manifest = data.manifest || {};
-    toast("info", t("friends.code_summary", {
+    toast("info", t("backups.code_summary", {
       name: manifest.name || "",
       mods: manifest.mods || 0,
       mc: manifest.mc || "",
@@ -3996,8 +3615,8 @@ function renderBackups(host) {
     <div class="card">
       <div class="card-title"><span>${esc(t("backups.code_title"))}</span></div>
       <p class="hint">${esc(t("backups.code_hint"))}</p>
-      <textarea class="input friends-code-box" id="packCodeInput" rows="4" placeholder="${esc(t("backups.code_ph"))}"></textarea>
-      <div class="friends-actions-row">
+      <textarea class="input pack-code-box" id="packCodeInput" rows="4" placeholder="${esc(t("backups.code_ph"))}"></textarea>
+      <div class="pack-code-actions">
         <button class="btn btn-primary" id="packCodeInstall">${svg("download", 15)} ${esc(t("backups.code_btn"))}</button>
         <button class="btn" id="packCodePreview">${esc(t("backups.code_check"))}</button>
       </div>

@@ -35,46 +35,6 @@ def split_args(text: str) -> list[str]:
     return result
 
 
-def split_server_address(server: str) -> tuple[str, str]:
-    """Возвращает host и port из адреса вида host:25565."""
-    text = str(server or "").strip()
-    if not text:
-        return "", ""
-    if text.startswith("[") and "]" in text:
-        host = text[: text.index("]") + 1]
-        rest = text[text.index("]") + 1:]
-        return host, (rest[1:] if rest.startswith(":") else "25565")
-    if text.count(":") == 1:
-        host, port = text.rsplit(":", 1)
-        if port.isdigit():
-            return host, port
-    return text, "25565"
-
-
-def is_quick_play(mc_version: str) -> bool:
-    """В 1.20 (23w14a) старые --server/--port заменены на Quick Play."""
-    text = str(mc_version or "").strip()
-    match = re.match(r"^(\d+)\.(\d+)", text)
-    if match:
-        return (int(match.group(1)), int(match.group(2))) >= (1, 20)
-    snapshot = re.match(r"^(\d{2})w(\d{2})", text)
-    if snapshot:
-        return (2000 + int(snapshot.group(1)), int(snapshot.group(2))) >= (2023, 14)
-    # Неизвестный формат: современные сборки встречаются чаще.
-    return True
-
-
-def join_arguments(mc_version: str, server: str) -> list[str]:
-    if not str(server or "").strip():
-        return []
-    host, port = split_server_address(server)
-    if not host:
-        return []
-    if is_quick_play(mc_version):
-        return ["--quickPlayMultiplayer", f"{host}:{port}"]
-    return ["--server", host, "--port", port]
-
-
 def sanitize_command(args: list[str]) -> str:
     cleaned = []
     for arg in args:
@@ -98,7 +58,6 @@ class LaunchService:
         account: dict,
         *,
         window: tuple[int, int] | None = None,
-        server: str | None = None,
     ) -> tuple[list[str], dict[str, Any]]:
         version_id = self.app.profiles.installed_version_id(profile)
         if not version_id:
@@ -142,7 +101,6 @@ class LaunchService:
 
         jvm_args = self._jvm_arguments(resolved, features, variables, memory)
         game_args = self._game_arguments(resolved, features, variables)
-        game_args.extend(join_arguments(profile.get("mc_version") or resolved.id, server or ""))
         command = [str(java), *jvm_args, resolved.main_class, *game_args]
         info = {
             "command": sanitize_command(command),
@@ -150,19 +108,17 @@ class LaunchService:
             "game_dir": str(game_dir),
             "classpath_count": len(classpath.split(os.pathsep)) if classpath else 0,
             "version": resolved.id,
-            "server": str(server or ""),
         }
         return command, info
 
-    def launch(self, profile_id: str, account: dict | None = None,
-               server: str | None = None) -> dict:
+    def launch(self, profile_id: str, account: dict | None = None) -> dict:
         profile = self.app.profiles.get(profile_id)
         if not self.app.profiles.is_ready(profile):
             raise LaunchError("Профиль не готов к запуску: установите версию")
         account = account or self.app.accounts.active_account()
         account = self.app.accounts.refresh_if_needed(account)
 
-        command, info = self.build(profile, account, server=server)
+        command, info = self.build(profile, account)
         game_dir = self.paths.profile_dir(profile_id)
         log_dir = game_dir / "logs"
         log_dir.mkdir(parents=True, exist_ok=True)
