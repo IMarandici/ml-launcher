@@ -23,6 +23,17 @@ class SteamTest(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.app = App(self.root)
         self.addCleanup(self.tmp.cleanup)
+        self.assets = [
+            {"name": "e4steam-forge-mc1.18.2-1.20.2-v0.3.8.jar",
+             "browser_download_url": "https://example/e4steam-forge.jar", "size": 3},
+            {"name": "e4steam-fabric-quilt-mc1.19-1.21.11-v0.3.8.jar",
+             "browser_download_url": "https://example/e4steam-fabric.jar", "size": 3},
+            {"name": "e4steam-fabric-mc26.4-v0.3.9-26.4.1.jar",
+             "browser_download_url": "https://example/e4steam-264.jar", "size": 3},
+            {"name": "e4steam-neoforge-mc1.20.2-26.3-v0.3.8.jar",
+             "browser_download_url": "https://example/e4steam-neoforge.jar", "size": 3},
+        ]
+        self.app.steam._e4steam_release = lambda: (self.assets, "v0.3.9")
         self.calls = []
 
         def fake_install(profile_id, provider, project, **kwargs):
@@ -40,13 +51,22 @@ class SteamTest(unittest.TestCase):
 
         self.app.mods.install = fake_install
 
-    def make_profile(self, loader="forge"):
+    def make_profile(self, loader="forge", mc="1.20.1"):
         return self.app.profiles.create({
             "name": f"Steam {loader}",
-            "mc_version": "1.20.1",
+            "mc_version": mc,
             "loader": loader,
             "loader_version": "" if loader == "vanilla" else "1.0",
         })
+
+    def test_compatibility_matrix(self):
+        compat = self.app.steam.compatibility_for
+        self.assertTrue(compat("1.20.1", "forge")["available"])
+        self.assertFalse(compat("26.4", "forge")["available"])
+        self.assertTrue(compat("26.4", "fabric")["available"])
+        self.assertTrue(compat("26.3", "neoforge")["available"])
+        self.assertFalse(compat("26.4", "neoforge")["available"])
+        self.assertFalse(compat("1.20.1", "vanilla")["available"])
 
     def test_status_reports_steam(self):
         self.app.steam._is_running = lambda: True
@@ -90,6 +110,36 @@ class SteamTest(unittest.TestCase):
         profile = self.make_profile("vanilla")
         with self.assertRaises(SteamError):
             self.app.steam.prepare(profile["id"], FakeTask())
+
+    def test_prepare_rejects_incompatible_version_before_install(self):
+        profile = self.make_profile("forge", mc="26.4")
+        with self.assertRaises(SteamError):
+            self.app.steam.prepare(profile["id"], FakeTask())
+        self.assertEqual(self.calls, [])
+        status = self.app.steam.profile_status(profile["id"])
+        self.assertFalse(status["e4steam_compatible"])
+        self.assertFalse(status["ready"])
+
+    def test_direct_github_fallback(self):
+        profile = self.make_profile("forge")
+        self.app.config.set("curseforge_api_key", "")
+
+        def fail_install(*args, **kwargs):
+            raise RuntimeError("providers unavailable")
+
+        def fake_download(url, dest, **kwargs):
+            dest = Path(dest)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(b"JAR")
+            return dest
+
+        self.app.mods.install = fail_install
+        self.app.http.download = fake_download
+        result = self.app.steam.prepare(profile["id"], FakeTask())
+        self.assertTrue(result["e4steam"])
+        entries = self.app.profiles.get(profile["id"])["mods"]
+        self.assertEqual(entries[0]["provider"], "github")
+        self.assertIn("e4steam", entries[0]["filename"])
 
     def test_falls_back_to_curseforge(self):
         profile = self.make_profile("forge")

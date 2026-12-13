@@ -3785,9 +3785,12 @@ async function openSteamModal(profile) {
   }
   const steam = data.steam || {};
   const loader = (data.profile && data.profile.loader) || profile.loader || "vanilla";
+  const mc = (data.profile && data.profile.mc_version) || profile.mc_version || "";
   const loaderName = loaderLabel(loader);
-  const supported = !!data.loader_supported;
-  const ready = !!data.ready;
+  const loaderOk = !!data.loader_supported;
+  const compatible = data.e4steam_compatible !== false;
+  const supported = loaderOk && compatible;
+  const ready = supported && !!data.ready;
   const profileReady = !!data.profile_ready;
   const playReady = supported && ready && profileReady && !!steam.running;
   const steamFound = !!steam.path;
@@ -3803,10 +3806,14 @@ async function openSteamModal(profile) {
   let tone = "ok";
   let title = t("steam.summary_ready_title");
   let text = t("steam.summary_ready_text");
-  if (!supported) {
+  if (!loaderOk) {
     tone = "danger";
     title = t("steam.summary_unsupported_title");
     text = t("steam.summary_unsupported_text", { loader: loaderName });
+  } else if (!compatible) {
+    tone = "danger";
+    title = t("steam.summary_incompatible_title");
+    text = t("steam.summary_incompatible_text", { mc, loader: loaderName });
   } else if (!ready) {
     tone = "warn";
     title = t("steam.summary_missing_title");
@@ -3825,10 +3832,12 @@ async function openSteamModal(profile) {
     ? t("steam.state_running")
     : (steamFound ? t("steam.state_off") : t("steam.state_not_found"));
   const steamTone = steam.running ? "ok" : (steamFound ? "warn" : "danger");
-  const e4Tone = !supported ? "muted" : (data.e4steam ? "ok" : "warn");
-  const e4State = !supported
+  const e4Tone = !loaderOk || !compatible ? "danger" : (data.e4steam ? "ok" : "warn");
+  const e4State = !loaderOk
     ? t("steam.unavailable")
-    : (data.e4steam ? t("steam.state_installed") : t("steam.not_installed"));
+    : !compatible
+      ? t("steam.state_no_version", { mc })
+      : (data.e4steam ? t("steam.state_installed") : t("steam.not_installed"));
   const fabricTone = !data.requires_fabric_api ? "muted" : (data.fabric_api ? "ok" : "warn");
   const fabricState = !data.requires_fabric_api
     ? t("steam.state_not_required")
@@ -3872,10 +3881,10 @@ async function openSteamModal(profile) {
       </div>
       <div class="steam-check-title">${esc(t("steam.checklist"))}</div>
       <div class="steam-checklist">
-        ${steamCheck(t("steam.check_loader"), supported
-          ? t("steam.loader_supported", { loader: loaderName })
+        ${steamCheck(t("steam.check_loader"), loaderOk
+          ? loaderName
           : t("steam.loader_unsupported", { loader: loaderName }),
-          supported ? "ok" : "danger")}
+          loaderOk ? "ok" : "danger")}
         ${steamCheck(t("steam.check_steam"), steamState, steamTone)}
         ${steamCheck(t("steam.check_e4steam"), e4State, e4Tone)}
         ${steamCheck(t("steam.check_fabric"), fabricState, fabricTone)}

@@ -8,8 +8,10 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
+import time
 import urllib.parse
 import webbrowser
 from pathlib import Path
@@ -17,11 +19,21 @@ from typing import Any
 
 from .mods import MODRINTH_API
 from .tasks import TaskSlice
+from .util import now_iso, safe_filename, sha1_file
 
 E4STEAM_MODRINTH = "e4steam"
 E4STEAM_CURSEFORGE = "1633302"
 FABRIC_API = "fabric-api"
 SUPPORTED_LOADERS = {"fabric", "forge", "neoforge", "quilt"}
+E4STEAM_RELEASE_API = "https://api.github.com/repos/Kamilhik/e4steam/releases/latest"
+COMPATIBILITY_TTL = 10 * 60
+# Если GitHub недоступен, используем известные диапазоны последнего релиза.
+FALLBACK_RANGES = {
+    "fabric": (("1.17", "1.21.11"), ("26.1", "26.4")),
+    "quilt": (("1.17", "1.21.11"), ("26.1", "26.4")),
+    "forge": (("1.17.1", "1.20.2"),),
+    "neoforge": (("1.20.2", "26.3"),),
+}
 
 
 class SteamError(RuntimeError):
@@ -31,6 +43,111 @@ class SteamError(RuntimeError):
 class SteamService:
     def __init__(self, app: Any):
         self.app = app
+        self._release_at = 0.0
+        self._release_assets: list[dict[str, Any]] | None = None
+        self._release_tag = ""
+
+    # ------------------------------------------------------------- compatible
+    @staticmethod
+    def _version_tuple(value: str) -> tuple[int, int, int] | None:
+        text = str(value or "").strip()
+        if not re.match(r"^\d+(?:\.\d+)*$", text):
+            return None
+        parts = [int(item) for item in text.split(".")[:3]]
+        while len(parts) < 3:
+            parts.append(0)
+        return tuple(parts)  # type: ignore[return-value]
+
+    @classmethod
+    def _asset_range(cls, name: str) -> tuple[set[str], str, str] | None:
+        match = re.match(r"^e4steam-(?P<loader>.+?)-mc(?P<range>\d[\d.\-]*?)-v\d", name)
+        if not match:
+            return None
+        loaders = set(match.group("loader").split("-"))
+        raw_range = match.group("range")
+        if "-" in raw_range:
+            low, high = raw_range.split("-", 1)
+        else:
+            low = high = raw_range
+        if cls._version_tuple(low) is None or cls._version_tuple(high) is None:
+            return None
+        return loaders, low, high
+
+    def _e4steam_release(self) -> tuple[list[dict[str, Any]] | None, str]:
+        now = time.time()
+        if now - self._release_at < COMPATIBILITY_TTL:
+            return self._release_assets, self._release_tag
+        try:
+            data = self.app.http.get_json(
+                E4STEAM_RELEASE_API,
+                headers={"Accept": "application/vnd.github+json"},
+                timeout=8,
+            )
+            assets = [
+                item for item in (data or {}).get("assets") or []
+                if isinstance(item, dict) and item.get("name")
+            ]
+            self._release_assets = assets
+            self._release_tag = str((data or {}).get("tag_name") or "")
+            self._release_at = now
+            return self._release_assets, self._release_tag
+        except Exception:  # noqa: BLE001
+            # Не кэшируем ошибку надолго: следующий запрос попробует снова.
+            self._release_at = now - COMPATIBILITY_TTL + 60
+            return None, ""
+
+    def compatibility_for(self, mc_version: str, loader: str) -> dict[str, Any]:
+        loader = str(loader or "vanilla").lower()
+        mc_text = str(mc_version or "").strip()
+        mc = self._version_tuple(mc_text)
+        if loader not in SUPPORTED_LOADERS:
+            return {
+                "available": False, "reason": "loader", "asset": None,
+                "tag": "", "mc": mc_text, "loader": loader,
+            }
+        if mc is None:
+            return {
+                "available": False, "reason": "unknown", "asset": None,
+                "tag": "", "mc": mc_text, "loader": loader,
+            }
+        assets, tag = self._e4steam_release()
+        if assets is not None:
+            for asset in assets:
+                parsed = self._asset_range(str(asset.get("name") or ""))
+                if not parsed:
+                    continue
+                loaders, low, high = parsed
+                if loader not in loaders:
+                    continue
+                low_v = self._version_tuple(low)
+                high_v = self._version_tuple(high)
+                if low_v is not None and high_v is not None and low_v <= mc <= high_v:
+                    return {
+                        "available": True, "reason": "", "asset": asset,
+                        "tag": tag, "mc": mc_text, "loader": loader,
+                    }
+            return {
+                "available": False, "reason": "no_version", "asset": None,
+                "tag": tag, "mc": mc_text, "loader": loader,
+            }
+        for low, high in FALLBACK_RANGES.get(loader, ()):  # типа GitHub недоступен
+            low_v = self._version_tuple(low)
+            high_v = self._version_tuple(high)
+            if low_v is not None and high_v is not None and low_v <= mc <= high_v:
+                return {
+                    "available": True, "reason": "fallback", "asset": None,
+                    "tag": "", "mc": mc_text, "loader": loader,
+                }
+        return {
+            "available": False, "reason": "no_version", "asset": None,
+            "tag": "", "mc": mc_text, "loader": loader,
+        }
+
+    def compatibility(self, profile: dict[str, Any]) -> dict[str, Any]:
+        return self.compatibility_for(
+            str(profile.get("mc_version") or ""),
+            str(profile.get("loader") or "vanilla"),
+        )
 
     # ------------------------------------------------------------------ steam
     def status(self) -> dict[str, Any]:
@@ -115,6 +232,9 @@ class SteamService:
         e4steam = self._has_mod(entries, ("e4steam", E4STEAM_CURSEFORGE))
         fabric_api = self._has_mod(entries, (FABRIC_API,))
         requires_fabric = loader in ("fabric", "quilt")
+        compatibility = self.compatibility(profile)
+        compatible = bool(compatibility.get("available"))
+        asset = compatibility.get("asset") if isinstance(compatibility.get("asset"), dict) else {}
         return {
             "profile": {
                 "id": profile.get("id"),
@@ -128,8 +248,12 @@ class SteamService:
             "fabric_api": fabric_api,
             "requires_fabric_api": requires_fabric,
             "loader_supported": loader in SUPPORTED_LOADERS,
+            "e4steam_compatible": compatible,
+            "compatibility_reason": str(compatibility.get("reason") or ""),
+            "e4steam_asset": str(asset.get("name") or ""),
+            "e4steam_release": str(compatibility.get("tag") or ""),
             "profile_ready": bool(self.app.profiles.is_ready(profile)),
-            "ready": bool(e4steam and (not requires_fabric or fabric_api)),
+            "ready": bool(compatible and e4steam and (not requires_fabric or fabric_api)),
         }
 
     @staticmethod
@@ -151,12 +275,23 @@ class SteamService:
                 "e4steam работает только с Fabric, Forge, NeoForge или Quilt. "
                 "Создайте профиль с загрузчиком."
             )
+        compatibility = self.compatibility(profile)
+        if not compatibility.get("available"):
+            mc = str(profile.get("mc_version") or "")
+            raise SteamError(
+                f"Для Minecraft {mc} с загрузчиком {loader} нет версии e4steam"
+            )
         task.progress(1, stage="steam.check", detail=profile.get("name") or "")
         entries = [item for item in profile.get("mods") or [] if isinstance(item, dict)]
         installed = []
         if not self._has_mod(entries, ("e4steam", E4STEAM_CURSEFORGE)):
             task.progress(4, stage="steam.install", detail="e4steam")
-            installed.append(self._install_e4steam(profile_id, TaskSlice(task, 4, 70)))
+            installed.append(self._install_e4steam(
+                profile_id,
+                TaskSlice(task, 4, 70),
+                asset=compatibility.get("asset") if isinstance(compatibility.get("asset"), dict) else None,
+                release_tag=str(compatibility.get("tag") or ""),
+            ))
         if loader in ("fabric", "quilt") and not self._has_mod(entries, (FABRIC_API,)):
             task.progress(72, stage="steam.fabric", detail="Fabric API")
             installed.append(self._install_fabric_api(
@@ -176,24 +311,61 @@ class SteamService:
             "ready": status["ready"],
         }
 
-    def _install_e4steam(self, profile_id: str, task: Any) -> dict:
+    def _install_e4steam(self, profile_id: str, task: Any, *,
+                         asset: dict | None = None,
+                         release_tag: str = "") -> dict:
+        errors: list[str] = []
         try:
             return self.app.mods.install(
                 profile_id, "modrinth", E4STEAM_MODRINTH, kind="mod", task=task
             )
-        except Exception as first:  # noqa: BLE001
-            key = str(self.app.config.get("curseforge_api_key") or "").strip()
-            if key:
-                try:
-                    return self.app.mods.install(
-                        profile_id, "curseforge", E4STEAM_CURSEFORGE,
-                        kind="mod", task=task,
-                    )
-                except Exception as second:  # noqa: BLE001
-                    raise SteamError(
-                        f"Не удалось установить e4steam из Modrinth и CurseForge: {second}"
-                    ) from second
-            raise SteamError(f"Не удалось установить e4steam: {first}") from first
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"Modrinth: {exc}")
+        key = str(self.app.config.get("curseforge_api_key") or "").strip()
+        if key:
+            try:
+                return self.app.mods.install(
+                    profile_id, "curseforge", E4STEAM_CURSEFORGE,
+                    kind="mod", task=task,
+                )
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"CurseForge: {exc}")
+        if asset:
+            try:
+                return self._install_asset(profile_id, asset, release_tag, task)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"GitHub: {exc}")
+        raise SteamError("Не удалось установить e4steam: " + "; ".join(errors))
+
+    def _install_asset(self, profile_id: str, asset: dict, release_tag: str,
+                       task: Any) -> dict:
+        url = str(asset.get("browser_download_url") or "")
+        if not url:
+            raise SteamError("У релиза e4steam нет ссылки на файл")
+        filename = safe_filename(str(asset.get("name") or "e4steam.jar"), "e4steam.jar")
+        if not filename.lower().endswith(".jar"):
+            filename += ".jar"
+        dest = self.app.paths.profile_dir(profile_id) / "mods" / filename
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        size = int(asset.get("size") or 0) or None
+        self.app.http.download(
+            url, dest, size=size,
+            guard=getattr(task, "check_cancelled", None),
+        )
+        entry = {
+            "provider": "github",
+            "project_id": "e4steam",
+            "version_id": release_tag or "github",
+            "name": "e4steam",
+            "filename": filename,
+            "file": self.app.paths.relative(dest),
+            "folder": "mods",
+            "kind": "mod",
+            "sha1": sha1_file(dest),
+            "installed_at": now_iso(),
+        }
+        self.app.mods._record(self.app.profiles.get(profile_id), entry)
+        return entry
 
     def _install_fabric_api(self, profile: dict, task: Any) -> dict:
         profile_id = profile["id"]
