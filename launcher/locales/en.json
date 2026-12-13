@@ -313,6 +313,7 @@
   "settings.palette": "Color palette",
   "settings.palette_hint": "Left color — sidebar, right color — the rest of the interface. Configure each side separately.",
   "settings.color": "Color",
+  "settings.color_advanced": "Fine-tune color",
   "settings.color_left": "Left panel",
   "settings.color_right": "Right panel",
   "settings.color_wheel": "Color picker",

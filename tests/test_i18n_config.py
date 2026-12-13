@@ -47,6 +47,7 @@ class I18nTest(unittest.TestCase):
     def test_steam_labels_are_translated(self):
         self.assertEqual(self.i18n.t("profiles.steam"), "Играть через Steam")
         self.assertEqual(self.i18n.t("steam.play", lang="en"), "Play via Steam")
+        self.assertEqual(self.i18n.t("settings.color_advanced"), "Точная настройка цвета")
 
     def test_install_notifications_are_kind_specific(self):
         self.assertEqual(

@@ -313,6 +313,7 @@
   "settings.palette": "Палитра",
   "settings.palette_hint": "Левый цвет — боковая панель, правый — остальной интерфейс. Настройте каждую сторону отдельно.",
   "settings.color": "Цвет",
+  "settings.color_advanced": "Точная настройка цвета",
   "settings.color_left": "Левая панель",
   "settings.color_right": "Правая панель",
   "settings.color_wheel": "Выбор цвета",

@@ -1539,3 +1539,89 @@ html[data-theme="glass"] .modal-foot {
 .steam-check.danger .steam-mark { color: #f87171; }
 .steam-check-value { color: var(--muted); text-align: right; white-space: nowrap; }
 .steam-check-label { font-weight: 600; }
+
+/* --------------------------------------------------------- compact settings */
+.settings-layout { gap: 10px; }
+.settings-col { gap: 10px; }
+.settings-layout .card { padding: 12px 14px; gap: 2px; }
+.settings-layout .card-title { margin-bottom: 8px; font-size: 13px; }
+.settings-layout .field { margin-bottom: 8px; gap: 4px; }
+.settings-layout .field > label { font-size: 10.5px; }
+.settings-layout .hint { font-size: 10.5px; line-height: 1.35; }
+.settings-layout .card-sub { font-size: 10.5px; margin-bottom: 6px; }
+.settings-layout .divider { margin: 8px 0; }
+.settings-layout .row { gap: 8px; }
+.settings-layout .field > .input:not(.accent-hex):not(.color-hex),
+.settings-layout .field > .select { padding: 6px 9px; font-size: 12px; min-height: 30px; }
+.settings-layout .field > .textarea { min-height: 44px; font-size: 12px; }
+.settings-layout .path-box { padding: 6px 8px; font-size: 11px; }
+.settings-layout .settings-actions,
+.settings-layout .update-actions { gap: 6px; margin-top: 6px; }
+.settings-layout .check { gap: 7px; font-size: 12px; }
+.settings-layout .color-picker { gap: 12px; margin-top: 4px; }
+.settings-layout .color-wheel { width: 150px; height: 150px; flex-basis: 150px; }
+.settings-layout .color-picker-controls { gap: 6px; min-width: 190px; }
+.settings-layout .color-preview { width: 36px; height: 36px; flex-basis: 36px; border-radius: 9px; }
+.settings-layout .color-sliders { gap: 4px; }
+.settings-layout .color-slider { gap: 6px; font-size: 11px; }
+.settings-layout .palette-grid { gap: 5px; margin-top: 4px; }
+.settings-layout .palette-swatch { width: 24px; height: 24px; }
+.settings-layout .accent-card { min-width: 150px; padding: 6px 8px; }
+.settings-layout .accent-cards { gap: 7px; margin-bottom: 6px; }
+.settings-layout .about-app { margin-bottom: 6px; gap: 10px; }
+.settings-layout .about-icon { width: 42px; height: 42px; border-radius: 10px; }
+.settings-layout .about-meta strong { font-size: 13px; }
+.settings-layout .about-meta span { font-size: 11px; }
+
+.settings-layout .card.settings-details { padding: 0; display: block; }
+.settings-layout .card.settings-details > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 12px 14px;
+  margin: 0;
+  user-select: none;
+}
+.settings-layout .card.settings-details > summary::-webkit-details-marker { display: none; }
+.settings-layout .card.settings-details > summary::after {
+  content: "▾";
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+.settings-layout .card.settings-details[open] > summary::after { transform: rotate(180deg); }
+.settings-layout .settings-details-body {
+  padding: 0 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+@media (max-width: 1115px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+.settings-layout .color-details {
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  padding-top: 4px;
+}
+.settings-layout .color-details > summary {
+  list-style: none;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 5px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.settings-layout .color-details > summary::-webkit-details-marker { display: none; }
+.settings-layout .color-details > summary::after {
+  content: "▾";
+  font-size: 13px;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+.settings-layout .color-details[open] > summary::after { transform: rotate(180deg); }
+.settings-layout .color-details .color-picker { margin-top: 4px; }

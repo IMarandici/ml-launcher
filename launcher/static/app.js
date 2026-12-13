@@ -2593,7 +2593,7 @@ function initColorPicker(host) {
   let rgb = hexToRgb(hex);
   let [h, s, v] = rgbToHsv(rgb.r, rgb.g, rgb.b);
 
-  const size = 190;
+  const size = 150;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   canvas.width = Math.round(size * dpr);
   canvas.height = Math.round(size * dpr);
@@ -2875,7 +2875,8 @@ function renderSettings(host) {
     </div>
     <form id="settingsForm">
       <div class="settings-layout">
-        <div class="card settings-wide">
+        <div class="settings-col">
+        <div class="card">
           <div class="card-title">${esc(t("settings.appearance"))}</div>
           <div class="segmented" id="themeSwitch">
             <button type="button" data-theme-choice="classic" class="${ui.glass ? "" : "active"}">${esc(t("settings.theme_classic"))}</button>
@@ -2895,7 +2896,9 @@ function renderSettings(host) {
                   </div>
                 </div>`).join("")}
             </div>
-            <div class="color-picker">
+            <details class="color-details">
+              <summary>${esc(t("settings.color_advanced"))}</summary>
+              <div class="color-picker">
               <canvas id="colorWheel" class="color-wheel" width="380" height="380"
                 aria-label="${esc(t("settings.color_wheel"))}"></canvas>
               <div class="color-picker-controls">
@@ -2919,11 +2922,11 @@ function renderSettings(host) {
                 </div>
                 <button type="button" class="link-btn" id="colorReset">${esc(t("settings.color_reset"))}</button>
               </div>
-            </div>
-            <p class="hint" style="margin-top:8px">${esc(t("settings.palette_hint"))}</p>
+              </div>
+              <p class="hint" style="margin-top:8px">${esc(t("settings.palette_hint"))}</p>
+            </details>
           </div>
         </div>
-        <div class="settings-col">
         <div class="card">
           <div class="card-title">${esc(t("settings.general"))}</div>
           <div class="field">
@@ -2963,8 +2966,11 @@ function renderSettings(host) {
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-title">${esc(t("settings.downloads_java"))}</div>
+        </div>
+        <div class="settings-col">
+        <details class="card settings-details">
+          <summary class="card-title">${esc(t("settings.downloads_java"))}</summary>
+          <div class="settings-details-body">
           <div class="row">
             <div class="field"><label>${esc(t("settings.concurrency"))}</label><input class="input" type="number" name="concurrency" min="1" max="16" value="${esc(downloads.concurrency || 8)}"></div>
             <div class="field"><label>${esc(t("settings.retries"))}</label><input class="input" type="number" name="retries" min="1" max="6" value="${esc(downloads.retries || 3)}"></div>
@@ -2976,10 +2982,12 @@ function renderSettings(host) {
             <input class="input" name="java_path" value="${esc(config.java_path || "")}" placeholder="runtimes/java-21/bin/javaw.exe">
             <div class="hint">${esc(t("settings.java_hint"))}</div>
           </div>
-        </div>
+          </div>
+        </details>
 
-        <div class="card">
-          <div class="card-title">${esc(t("settings.integrations"))}</div>
+        <details class="card settings-details">
+          <summary class="card-title">${esc(t("settings.integrations"))}</summary>
+          <div class="settings-details-body">
           <div class="field">
             <label>${esc(t("settings.cf_key"))}</label>
             <input class="input" type="password" name="curseforge_api_key" placeholder="${config.curseforge_api_key_set ? "••••••••" : "$2a$10$..."}">
@@ -2992,10 +3000,9 @@ function renderSettings(host) {
             <input class="input" name="microsoft_client_id" value="${esc(config.microsoft_client_id || "")}" placeholder="c36a9fb6-4f2a-41ff-90bd-ae7cc92031eb">
             <div class="hint">${esc(t("settings.ms_hint"))}</div>
           </div>
-        </div>
-        </div>
+          </div>
+        </details>
 
-        <div class="settings-col">
         <div class="card">
           <div class="card-title">${esc(t("settings.network"))}</div>
           <div class="field">
@@ -3050,8 +3057,9 @@ function renderSettings(host) {
           <div class="hint" id="updateHint">${updateInfo.supported === false ? esc(t("settings.updates_exe_only")) : ""}</div>
         </div>
 
-        <div class="card">
-          <div class="card-title">${esc(t("settings.about"))}</div>
+        <details class="card settings-details">
+          <summary class="card-title">${esc(t("settings.about"))}</summary>
+          <div class="settings-details-body">
           <div class="about-app">
             <img class="about-icon" src="/static/icon.png" alt="ML Launcher" width="54" height="54">
             <div class="about-meta">
@@ -3065,7 +3073,8 @@ function renderSettings(host) {
           <div class="kv"><span>Modrinth</span><span class="muted">api.modrinth.com</span></div>
           <div class="kv"><span>CurseForge</span><span class="muted">api.curseforge.com</span></div>
           <div class="kv"><span>Java</span><span class="muted">launchermeta.mojang.com · Adoptium</span></div>
-        </div>
+          </div>
+        </details>
         </div>
       </div>
     </form>`;
@@ -3104,7 +3113,7 @@ function renderSettings(host) {
     const match = mirrors.find((item) => normalizeMirror(item.url) === value);
     if (mirrorPreset) mirrorPreset.value = match ? match.url : "custom";
   });
-  el("saveSettings")?.addEventListener("click", saveSettings);
+  el("saveSettings")?.addEventListener("click", () => saveSettings());
   qsa("[data-theme-choice]", host).forEach((btn) => {
     btn.addEventListener("click", async () => {
       const glass = btn.dataset.themeChoice === "glass";
