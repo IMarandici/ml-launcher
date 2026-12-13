@@ -47,6 +47,8 @@ class I18nTest(unittest.TestCase):
     def test_friends_navigation_is_translated(self):
         self.assertEqual(self.i18n.t("nav.friends"), "Друзья")
         self.assertEqual(self.i18n.t("nav.friends", lang="en"), "Friends")
+        self.assertEqual(self.i18n.t("profiles.steam"), "Играть через Steam")
+        self.assertEqual(self.i18n.t("steam.play", lang="en"), "Play via Steam")
 
     def test_install_notifications_are_kind_specific(self):
         self.assertEqual(

@@ -788,6 +788,9 @@ function handleTaskFinished(task) {
       const pack = (result.pack && result.pack.title) || result.profile_name || task.clientName || "";
       const icon = (result.pack && result.pack.icon) || result.icon || task.clientIcon || "";
       toast("success", t("backups.imported"), pack, "", icon);
+    } else if (task.kind === "steam-prepare") {
+      const result = task.result || {};
+      toast("success", t("steam.install_done"), result.profile_name || task.clientName || "");
     } else if (task.kind === "pack-code") {
       const result = task.result || {};
       const name = result.profile_name || task.clientName || "";
@@ -1083,6 +1086,7 @@ function renderProfiles(host) {
         <button data-profile-action="clone" data-id="${esc(btn.dataset.id)}">${svg("copy", 15)} ${esc(t("profiles.clone"))}</button>
         <button data-profile-action="export" data-id="${esc(btn.dataset.id)}">${svg("archive", 15)} ${esc(t("profiles.export"))}</button>
         <button data-profile-action="share" data-id="${esc(btn.dataset.id)}">${svg("users", 15)} ${esc(t("profiles.share"))}</button>
+        <button data-profile-action="steam" data-id="${esc(btn.dataset.id)}">${svg("play", 15)} ${esc(t("profiles.steam"))}</button>
         <button data-profile-action="logs" data-id="${esc(btn.dataset.id)}">${svg("terminal", 15)} ${esc(t("profiles.logs"))}</button>
         <button data-profile-action="folder" data-id="${esc(btn.dataset.id)}">${svg("folder", 15)} ${esc(t("profiles.open_folder"))}</button>
         <button class="danger" data-profile-action="delete" data-id="${esc(btn.dataset.id)}">${svg("trash", 15)} ${esc(t("profiles.delete"))}</button>`;
@@ -1182,6 +1186,7 @@ async function handleProfileAction(action, id) {
   }
   if (action === "export") return exportProfile(id);
   if (action === "share") return shareProfileCode(id);
+  if (action === "steam") return openSteamModal(profile);
   if (action === "logs") return showLogs(id);
   if (action === "folder") {
     try {
@@ -3758,6 +3763,114 @@ async function previewPackCode(code) {
   } catch (err) {
     toast("error", t("backups.code_invalid"), err.message);
   }
+}
+
+/* ================================================================== steam */
+async function openSteamModal(profile) {
+  let data;
+  try {
+    data = await api(`/api/profiles/${profile.id}/steam`);
+  } catch (err) {
+    toast("error", t("steam.error"), err.message);
+    return;
+  }
+  const steam = data.steam || {};
+  const loader = (data.profile && data.profile.loader) || profile.loader || "vanilla";
+  const supported = !!data.loader_supported;
+  const ready = !!data.ready;
+  const playReady = ready && !!data.profile_ready;
+  const steamBadge = steam.running
+    ? `<span class="badge green"><span class="dot"></span>${esc(t("steam.running"))}</span>`
+    : `<span class="badge amber"><span class="dot"></span>${esc(t("steam.not_running"))}</span>`;
+  const e4Badge = data.e4steam
+    ? `<span class="badge green">${esc(t("steam.installed"))}</span>`
+    : `<span class="badge">${esc(t("steam.not_installed"))}</span>`;
+  const fabricBadge = data.requires_fabric_api
+    ? (data.fabric_api
+      ? `<span class="badge green">${esc(t("steam.fabric_api"))}</span>`
+      : `<span class="badge amber">${esc(t("steam.fabric_api"))}</span>`)
+    : "";
+  const root = openModal({
+    title: t("steam.title"),
+    wide: true,
+    body: `
+      <p class="hint">${esc(t("steam.subtitle"))}</p>
+      <div class="steam-status-grid">
+        <div class="steam-status-card">
+          <div class="steam-status-label">Steam</div>
+          <div class="steam-status-value">${steamBadge}</div>
+          ${steam.path ? `<div class="tiny muted">${esc(steam.path)}</div>` : ""}
+        </div>
+        <div class="steam-status-card">
+          <div class="steam-status-label">e4steam</div>
+          <div class="steam-status-value">${e4Badge} ${fabricBadge}</div>
+          <div class="tiny muted">${esc(t("steam.profile"))}: ${esc((data.profile && data.profile.name) || profile.name || "")} · ${esc(loader)}</div>
+        </div>
+      </div>
+      <ol class="steam-steps">
+        <li>${esc(t("steam.step1"))}</li>
+        <li>${esc(t("steam.step2"))}</li>
+        <li>${esc(t("steam.step3"))}</li>
+        <li>${esc(t("steam.step4"))}</li>
+      </ol>
+      <p class="hint">${esc(t("steam.same_pack"))}</p>
+      ${data.profile_ready ? "" : `<p class="hint">${esc(t("steam.profile_not_ready"))}</p>`}
+      ${supported ? "" : `<p class="hint">${esc(t("steam.need_loader"))}</p>`}
+      <p class="hint">${esc(t("steam.appid"))}</p>
+      <p class="hint">${esc(t("steam.third_party"))}</p>
+      ${steam.supported ? "" : `<p class="hint">${esc(t("steam.windows"))}</p>`}`,
+    footer: `
+      <button class="btn" data-modal-close>${esc(t("common.close"))}</button>
+      ${steam.running ? "" : `<button class="btn" id="steamLaunchBtn">${svg("play", 15)} ${esc(t("steam.launch"))}</button>`}
+      <button class="btn" id="steamInstallBtn" ${supported ? "" : "disabled"}>
+        ${svg("download", 15)} ${esc(data.ready ? t("steam.repair") : t("steam.install"))}
+      </button>
+      <button class="btn btn-primary" id="steamPlayBtn" ${supported && playReady ? "" : "disabled"}>
+        ${svg("play", 15)} ${esc(t("steam.play"))}
+      </button>`,
+  });
+
+  root.querySelector("#steamLaunchBtn")?.addEventListener("click", async () => {
+    try {
+      const result = await api("/api/steam/launch", { method: "POST" });
+      const status = (result.steam && result.steam.running) || result.running;
+      toast("success", t("steam.launch"),
+        status ? t("steam.running") : t("steam.launch_hint"));
+      if (status) closeModal();
+    } catch (err) {
+      toast("error", t("steam.error"), err.message);
+    }
+  });
+
+  root.querySelector("#steamInstallBtn")?.addEventListener("click", async () => {
+    try {
+      const result = await api(`/api/profiles/${profile.id}/steam/prepare`, {
+        method: "POST",
+      });
+      trackTask({ ...result.task, clientName: "e4steam" });
+      toast("success", t("steam.install_started"), profile.name || "");
+      closeModal();
+    } catch (err) {
+      toast("error", t("steam.error"), err.message);
+    }
+  });
+
+  root.querySelector("#steamPlayBtn")?.addEventListener("click", async () => {
+    if (!data.ready) {
+      toast("error", t("steam.error"), t("steam.install_required"));
+      return;
+    }
+    if (!data.profile_ready) {
+      toast("error", t("steam.error"), t("steam.profile_not_ready"));
+      return;
+    }
+    if (!steam.running) {
+      toast("info", t("steam.not_running"), t("steam.need_steam"));
+      return;
+    }
+    closeModal();
+    launchProfile(profile.id);
+  });
 }
 
 /* ================================================================== backups */

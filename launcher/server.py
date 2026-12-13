@@ -23,6 +23,7 @@ from .friends import FriendsError
 from .net import DEFAULT_MIRROR
 from .mods import ModError
 from .packcode import PackCodeError
+from .steam import SteamError
 from .tasks import TaskCancelled, TaskSlice
 from .updates import UpdateError
 from .util import parse_size, read_json, safe_filename
@@ -350,6 +351,16 @@ def dispatch(h: "BaseHTTPRequestHandler", state: ServerState, method: str,
     if parts == ["running"] and method == "GET":
         return {"running": app.launch.running()}
 
+    # ---------------------------------------------------------------- steam
+    if parts == ["steam"] and method == "GET":
+        return {"steam": app.steam.status()}
+
+    if parts == ["steam", "launch"] and method == "POST":
+        try:
+            return app.steam.launch()
+        except SteamError as exc:
+            raise ApiError(str(exc)) from exc
+
     # -------------------------------------------------------------- friends
     if parts == ["friends"] and method == "GET":
         try:
@@ -468,6 +479,17 @@ def dispatch(h: "BaseHTTPRequestHandler", state: ServerState, method: str,
                 return app.packcode.build(profile_id)
             except PackCodeError as exc:
                 raise ApiError(str(exc)) from exc
+        if action == "steam" and len(parts) == 3 and method == "GET":
+            try:
+                return app.steam.profile_status(profile_id)
+            except (SteamError, ValueError, OSError) as exc:
+                raise ApiError(str(exc)) from exc
+        if action == "steam" and len(parts) >= 4 and parts[3] == "prepare" and method == "POST":
+            try:
+                task = _submit_steam_prepare(app, profile_id)
+            except (SteamError, ValueError, OSError) as exc:
+                raise ApiError(str(exc)) from exc
+            return {"task": task.to_dict()}
         if action == "stop" and method == "POST":
             return {"stopped": app.launch.stop(profile_id)}
         if action == "mods" and len(parts) == 3 and method == "GET":
@@ -755,6 +777,23 @@ def dispatch(h: "BaseHTTPRequestHandler", state: ServerState, method: str,
 def _flag(query: dict[str, list[str]], name: str) -> bool:
     value = (query.get(name) or ["0"])[0].lower()
     return value in ("1", "true", "yes", "on")
+
+
+def _submit_steam_prepare(app: App, profile_id: str):
+    profile = app.profiles.get(profile_id)
+    active = app.tasks.find_active(
+        "steam-prepare", lambda task: task.meta.get("profile_id") == profile_id
+    )
+    if active is not None:
+        return active
+
+    def run(task: Any) -> dict:
+        return app.steam.prepare(profile_id, task)
+
+    return app.tasks.submit(
+        "steam-prepare", f"e4steam: {profile.get('name') or profile_id}", run,
+        meta={"profile_id": profile_id},
+    )
 
 
 def _submit_pack_code(app: App, code: str, name: str | None = None):

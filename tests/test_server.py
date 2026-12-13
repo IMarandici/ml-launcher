@@ -109,6 +109,7 @@ class ServerTest(unittest.TestCase):
         # Иконка проекта в карточке задачи должна обрезаться по размеру.
         self.assertIn(".task-card .task-icon", text)
         self.assertIn(".friends-layout", text)
+        self.assertIn(".steam-status-grid", text)
 
     def test_static_vendor_markdown_libs(self):
         for name in ("marked.min.js", "purify.min.js"):
@@ -148,6 +149,37 @@ class ServerTest(unittest.TestCase):
         self.assertIn("renderFriends", text)
         self.assertIn("pack-code/install", text)
         self.assertIn("friendToggle", text)
+        self.assertIn("openSteamModal", text)
+        self.assertIn("steam/prepare", text)
+
+    def test_steam_endpoints(self):
+        self.app.steam.status = lambda: {
+            "running": True, "path": "", "platform": "win32",
+            "supported": True, "primary": "windows",
+        }
+        self.app.steam.launch = lambda: {
+            "launched": True, "steam": self.app.steam.status(),
+        }
+        status, data = self.json("GET", "/api/steam")
+        self.assertEqual(status, 200)
+        self.assertTrue(data["steam"]["running"])
+        status, data = self.json("POST", "/api/steam/launch", {})
+        self.assertEqual(status, 200)
+        self.assertTrue(data["launched"])
+
+        profile = self.app.profiles.create({
+            "name": "Steam pack", "mc_version": "1.20.1",
+            "loader": "fabric", "loader_version": "0.15.0",
+        })
+        self.app.steam.profile_status = lambda profile_id: {
+            "profile": {"id": profile_id, "name": "Steam pack"},
+            "steam": self.app.steam.status(),
+            "e4steam": True, "fabric_api": True,
+            "requires_fabric_api": True, "loader_supported": True, "ready": True,
+        }
+        status, data = self.json("GET", f"/api/profiles/{profile['id']}/steam")
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ready"])
 
     def test_launch_accepts_server_address(self):
         profile = self.app.profiles.create({

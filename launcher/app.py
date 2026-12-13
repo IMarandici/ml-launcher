@@ -20,6 +20,7 @@ from .net import HttpClient, list_mirrors
 from .packcode import PackCodeService
 from .paths import Paths
 from .profiles import ProfileService
+from .steam import SteamService
 from .tasks import TaskManager
 from .updates import UpdateService
 
@@ -50,6 +51,7 @@ class App:
         self.archive = ArchiveService(self)
         self.packcode = PackCodeService(self)
         self.friends = FriendsService(self)
+        self.steam = SteamService(self)
         self.launch = LaunchService(self)
         self.updates = UpdateService(self)
         self.name = APP_NAME

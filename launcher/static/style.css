@@ -1586,3 +1586,36 @@ html[data-theme="glass"] .modal-foot {
   .friend-card { flex-wrap: wrap; }
   .friend-actions { flex-direction: row; width: 100%; }
 }
+
+/* ------------------------------------------------------------------- steam */
+.steam-status-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+}
+.steam-status-card {
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.steam-status-label {
+  color: var(--muted);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+.steam-status-value { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 5px; }
+.steam-steps {
+  margin: 12px 0;
+  padding-left: 20px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.steam-steps li { margin-bottom: 4px; }
+@media (max-width: 700px) {
+  .steam-status-grid { grid-template-columns: 1fr; }
+}
