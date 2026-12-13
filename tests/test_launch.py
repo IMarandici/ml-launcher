@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest import mock
 
 from launcher.app import App
-from launcher.launch import LaunchError, split_args
+from launcher.launch import LaunchError, join_arguments, split_args
 from launcher.minecraft import BOOTSTRAP_MAIN, Library, ResolvedVersion
 
 
@@ -154,6 +154,28 @@ class LaunchBuildTest(unittest.TestCase):
         self.assertEqual(command[command.index("--gameDir") + 1], str(self.app.paths.profile_dir(self.profile["id"])))
         self.assertIn(f"-Djava.library.path={self.natives}", command)
         self.assertIn("-cp", command)
+
+    def test_server_join_arguments_by_version(self):
+        self.assertEqual(
+            join_arguments("1.20.1", "play.example.org:25565"),
+            ["--quickPlayMultiplayer", "play.example.org:25565"],
+        )
+        self.assertEqual(
+            join_arguments("1.12.2", "play.example.org"),
+            ["--server", "play.example.org", "--port", "25565"],
+        )
+        self.assertEqual(join_arguments("1.20.1", ""), [])
+
+    def test_build_with_server_uses_quick_play(self):
+        command, info = self.app.launch.build(
+            self.profile, self.account, server="127.0.0.1:25565"
+        )
+        self.assertIn("--quickPlayMultiplayer", command)
+        self.assertEqual(
+            command[command.index("--quickPlayMultiplayer") + 1],
+            "127.0.0.1:25565",
+        )
+        self.assertEqual(info["server"], "127.0.0.1:25565")
 
     def test_missing_files_raise(self):
         self.lib.unlink()

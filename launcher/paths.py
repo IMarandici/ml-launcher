@@ -45,6 +45,7 @@ class Paths:
     def __init__(self, root: str | os.PathLike[str]):
         self.root = _plain_path(Path(root).expanduser().resolve())
         self.config_file = self.root / "launcher_config.json"
+        self.friends_file = self.root / "friends.json"
         self.runtimes = self.root / "runtimes"
         self.assets = self.root / "assets"
         self.asset_indexes = self.assets / "indexes"

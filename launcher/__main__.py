@@ -66,6 +66,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     logger = logging.getLogger("mlauncher")
     logger.info("%s %s, ROOT_DIR=%s", APP_NAME, __version__, root)
+    try:
+        app.friends.start_if_enabled()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Друзья: не удалось открыть порт: %s", exc)
 
     def ready(url: str) -> None:
         print(f"{APP_NAME} {__version__}")
@@ -95,6 +99,8 @@ def main(argv: list[str] | None = None) -> int:
                 server.server_close()
     except KeyboardInterrupt:
         logger.info("Остановка по Ctrl+C")
+    finally:
+        app.friends.stop()
     return 0
 
 

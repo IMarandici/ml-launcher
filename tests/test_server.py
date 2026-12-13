@@ -108,6 +108,7 @@ class ServerTest(unittest.TestCase):
         self.assertIn("background-attachment: fixed", text)
         # Иконка проекта в карточке задачи должна обрезаться по размеру.
         self.assertIn(".task-card .task-icon", text)
+        self.assertIn(".friends-layout", text)
 
     def test_static_vendor_markdown_libs(self):
         for name in ("marked.min.js", "purify.min.js"):
@@ -143,6 +144,60 @@ class ServerTest(unittest.TestCase):
         self.assertIn("task.clientName", text)
         self.assertIn("mods.install_started_resourcepack", text)
         self.assertIn("mods.install_started_shader", text)
+        # Друзья и код сборки: разметка и вызовы API.
+        self.assertIn("renderFriends", text)
+        self.assertIn("pack-code/install", text)
+        self.assertIn("friendToggle", text)
+
+    def test_launch_accepts_server_address(self):
+        profile = self.app.profiles.create({
+            "name": "Server pack", "mc_version": "1.20.1",
+        })
+        seen = {}
+        self.app.launch.launch = lambda profile_id, server=None: seen.update({
+            "profile_id": profile_id, "server": server,
+        }) or {"pid": 1}
+        status, data = self.json(
+            "POST", f"/api/profiles/{profile['id']}/launch",
+            {"server": "play.example.org:25565"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(seen["profile_id"], profile["id"])
+        self.assertEqual(seen["server"], "play.example.org:25565")
+        self.assertEqual(self.app.friends.info()["server"], "play.example.org:25565")
+
+    def test_friends_endpoint_disabled_by_default(self):
+        status, data = self.json("GET", "/api/friends")
+        self.assertEqual(status, 200)
+        friends = data["friends"]
+        self.assertFalse(friends["enabled"])
+        self.assertTrue(friends["code"].startswith("MLF1:"))
+        self.assertEqual(friends["friends"], [])
+
+    def test_pack_code_endpoints(self):
+        profile = self.app.profiles.create({
+            "name": "Code Pack", "mc_version": "1.20.1",
+            "loader": "forge", "loader_version": "47.2.0",
+        })
+        data = self.app.profiles.get(profile["id"])
+        data["mods"] = [{
+            "provider": "modrinth", "project_id": "sodium", "version_id": "v1",
+            "kind": "mod", "file": "mods/sodium.jar", "filename": "sodium.jar",
+        }]
+        self.app.profiles.save(data)
+
+        status, built = self.json("GET", f"/api/profiles/{profile['id']}/pack-code")
+        self.assertEqual(status, 200)
+        self.assertTrue(built["code"].startswith("MLP1:"))
+        self.assertEqual(built["manifest"]["mods"], 1)
+
+        status, preview = self.json("POST", "/api/pack-code/preview", {"code": built["code"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(preview["manifest"]["name"], "Code Pack")
+        self.assertEqual(preview["manifest"]["mods"], 1)
+
+        status, error = self.json("POST", "/api/pack-code/preview", {"code": "bad"})
+        self.assertEqual(status, 400)
 
     def test_bootstrap(self):
         status, data = self.json("GET", "/api/bootstrap")

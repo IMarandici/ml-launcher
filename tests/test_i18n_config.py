@@ -44,6 +44,10 @@ class I18nTest(unittest.TestCase):
     def test_missing_key_returns_key(self):
         self.assertEqual(self.i18n.t("no.such.key"), "no.such.key")
 
+    def test_friends_navigation_is_translated(self):
+        self.assertEqual(self.i18n.t("nav.friends"), "Друзья")
+        self.assertEqual(self.i18n.t("nav.friends", lang="en"), "Friends")
+
     def test_install_notifications_are_kind_specific(self):
         self.assertEqual(
             self.i18n.t("mods.install_started_resourcepack"), "Загрузка ресурспака началась"

@@ -9,6 +9,7 @@ from . import APP_NAME, USER_AGENT, __version__
 from .accounts import AccountService
 from .archive import ArchiveService
 from .config import Config
+from .friends import FriendsService
 from .i18n import I18n
 from .java import JavaService
 from .launch import LaunchService
@@ -16,6 +17,7 @@ from .loaders import LoaderService
 from .minecraft import MinecraftService
 from .mods import ModService
 from .net import HttpClient, list_mirrors
+from .packcode import PackCodeService
 from .paths import Paths
 from .profiles import ProfileService
 from .tasks import TaskManager
@@ -46,6 +48,8 @@ class App:
         self.accounts = AccountService(self)
         self.mods = ModService(self)
         self.archive = ArchiveService(self)
+        self.packcode = PackCodeService(self)
+        self.friends = FriendsService(self)
         self.launch = LaunchService(self)
         self.updates = UpdateService(self)
         self.name = APP_NAME
@@ -84,5 +88,6 @@ class App:
             "installed_versions": self.minecraft.installed(),
             "java_runtimes": self.java.installed(),
             "running": self.launch.running(),
+            "friends": {"enabled": self.friends.running},
             "tasks": self.tasks.list()[:10],
         }
