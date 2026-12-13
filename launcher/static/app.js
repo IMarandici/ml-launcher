@@ -755,13 +755,14 @@ function handleTaskFinished(task) {
   S.tasks.set(task.id, { ...task, handled: true });
 
   if (task.status === "error") {
-    toast("error", t("toast.task_error", { title: task.title }), task.error || "");
+    toast("error", t("toast.task_error", { title: task.clientName || task.title }), task.error || "");
     checkNetworkHint();
     if (task.kind === "mods-update" && S.view === "mods" && S.mods.provider === "local") {
       checkModUpdates(true);
     }
   } else if (task.status === "cancelled") {
-    toast("info", t("tasks.cancelled"), task.title);
+    toast("info", t("tasks.cancelled"), task.clientName || task.title, "",
+      task.clientIcon || "");
     if (task.kind === "mods-update" && S.view === "mods" && S.mods.provider === "local") {
       checkModUpdates(true);
     }
@@ -835,10 +836,15 @@ function renderDock() {
     const stage = task.stage ? t(`stage.${task.stage}`) : "";
     const detail = task.detail || "";
     const percent = Math.max(0, Math.min(100, Number(task.percent) || 0));
+    const title = task.clientName || task.title;
+    const iconUrl = String(task.clientIcon || "").trim();
     return `
       <div class="task-card ${task.status === "error" ? "error" : ""}">
         <div class="t-head">
-          <div class="t-title">${esc(task.title)}</div>
+          <div class="t-title-wrap">
+            ${iconUrl ? `<span class="task-icon"><img src="${esc(iconUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : ""}
+            <div class="t-title" title="${esc(title)}">${esc(title)}</div>
+          </div>
           <div class="t-head-right">
             <span class="badge ${task.status === "error" ? "red" : "green"}">${esc(t(statusKey))}</span>
             <button class="dock-btn" type="button" data-task-dismiss="${esc(task.id)}"
@@ -1554,6 +1560,9 @@ function renderMods(host) {
       S.mods.total = 0;
       if (S.mods.provider === "local") {
         paintModResults();
+        // Список мог устареть, пока открыт каталог: после установки файла
+        // обновляем его при каждом переходе на «Установленные».
+        loadInstalled(S.mods.profileId);
         if (S.mods.profileId && !S.mods.updatesChecked && !S.mods.updatesLoading) {
           checkModUpdates(true);
         }
@@ -1922,7 +1931,10 @@ async function installMod(projectId, name, provider = S.mods.provider, kind = S.
       body: { provider, project_id: projectId, kind },
     });
     trackTask({ ...data.task, clientName: name, clientIcon: icon });
-    toast("success", t("mods.install_started"), name, "", icon);
+    const startedKey = kind === "resourcepack"
+      ? "mods.install_started_resourcepack"
+      : kind === "shader" ? "mods.install_started_shader" : "mods.install_started";
+    toast("success", t(startedKey), name, "", icon);
     return true;
   } catch (err) {
     toast("error", t("common.error"), err.message);

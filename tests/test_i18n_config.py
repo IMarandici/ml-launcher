@@ -44,6 +44,15 @@ class I18nTest(unittest.TestCase):
     def test_missing_key_returns_key(self):
         self.assertEqual(self.i18n.t("no.such.key"), "no.such.key")
 
+    def test_install_notifications_are_kind_specific(self):
+        self.assertEqual(
+            self.i18n.t("mods.install_started_resourcepack"), "Загрузка ресурспака началась"
+        )
+        self.assertEqual(
+            self.i18n.t("mods.install_started_shader", lang="en"),
+            "Shader download started",
+        )
+
     def test_extra_locale_is_extensible(self):
         payload = {
             "_meta": {"code": "fr", "name": "Français", "native": "Français"},

@@ -148,6 +148,8 @@
   "mods.cf_key_hint": "Add a CurseForge API key in settings.",
   "mods.installing": "Installing…",
   "mods.install_started": "Download started",
+  "mods.install_started_resourcepack": "Resource pack download started",
+  "mods.install_started_shader": "Shader download started",
   "mods.removed": "File removed",
   "mods.folder": "Folder",
   "mods.size": "Size",

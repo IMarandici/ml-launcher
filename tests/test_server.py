@@ -106,6 +106,8 @@ class ServerTest(unittest.TestCase):
         # Иначе градиент фона повторялся на каждом экране при прокрутке.
         self.assertIn("background-repeat: no-repeat", text)
         self.assertIn("background-attachment: fixed", text)
+        # Иконка проекта в карточке задачи должна обрезаться по размеру.
+        self.assertIn(".task-card .task-icon", text)
 
     def test_static_vendor_markdown_libs(self):
         for name in ("marked.min.js", "purify.min.js"):
@@ -136,6 +138,11 @@ class ServerTest(unittest.TestCase):
         self.assertIn("data-theme", text)
         self.assertIn("applyTheme", text)
         self.assertIn("enhanceSegmented", text)
+        # Уведомления о задачах: имя проекта, иконка и подпись типа ресурса.
+        self.assertIn("t-title-wrap", text)
+        self.assertIn("task.clientName", text)
+        self.assertIn("mods.install_started_resourcepack", text)
+        self.assertIn("mods.install_started_shader", text)
 
     def test_bootstrap(self):
         status, data = self.json("GET", "/api/bootstrap")

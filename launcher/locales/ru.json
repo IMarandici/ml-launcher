@@ -148,6 +148,8 @@
   "mods.cf_key_hint": "Для CurseForge добавьте API-ключ в настройках.",
   "mods.installing": "Устанавливаем…",
   "mods.install_started": "Загрузка мода началась",
+  "mods.install_started_resourcepack": "Загрузка ресурспака началась",
+  "mods.install_started_shader": "Загрузка шейдера началась",
   "mods.removed": "Файл удалён",
   "mods.folder": "Папка",
   "mods.size": "Размер",
