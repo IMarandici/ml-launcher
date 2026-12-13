@@ -3766,6 +3766,15 @@ async function previewPackCode(code) {
 }
 
 /* ================================================================== steam */
+function steamCheck(label, value, tone = "ok") {
+  const mark = tone === "ok" ? "✓" : tone === "danger" ? "×" : tone === "warn" ? "!" : "–";
+  return `<div class="steam-check ${tone}">
+    <span class="steam-mark">${mark}</span>
+    <span class="steam-check-label">${esc(label)}</span>
+    <span class="steam-check-value">${esc(value)}</span>
+  </div>`;
+}
+
 async function openSteamModal(profile) {
   let data;
   try {
@@ -3776,67 +3785,127 @@ async function openSteamModal(profile) {
   }
   const steam = data.steam || {};
   const loader = (data.profile && data.profile.loader) || profile.loader || "vanilla";
+  const loaderName = loaderLabel(loader);
   const supported = !!data.loader_supported;
   const ready = !!data.ready;
-  const playReady = ready && !!data.profile_ready;
-  const steamBadge = steam.running
-    ? `<span class="badge green"><span class="dot"></span>${esc(t("steam.running"))}</span>`
-    : `<span class="badge amber"><span class="dot"></span>${esc(t("steam.not_running"))}</span>`;
-  const e4Badge = data.e4steam
-    ? `<span class="badge green">${esc(t("steam.installed"))}</span>`
-    : `<span class="badge">${esc(t("steam.not_installed"))}</span>`;
-  const fabricBadge = data.requires_fabric_api
-    ? (data.fabric_api
-      ? `<span class="badge green">${esc(t("steam.fabric_api"))}</span>`
-      : `<span class="badge amber">${esc(t("steam.fabric_api"))}</span>`)
-    : "";
+  const profileReady = !!data.profile_ready;
+  const playReady = supported && ready && profileReady && !!steam.running;
+  const steamFound = !!steam.path;
+
+  const needs = [];
+  if (supported) {
+    if (!data.e4steam) needs.push(t("steam.item_e4steam"));
+    if (data.requires_fabric_api && !data.fabric_api) needs.push(t("steam.item_fabric"));
+    if (!profileReady) needs.push(t("steam.item_profile"));
+    if (!steam.running) needs.push(t("steam.item_steam"));
+  }
+
+  let tone = "ok";
+  let title = t("steam.summary_ready_title");
+  let text = t("steam.summary_ready_text");
+  if (!supported) {
+    tone = "danger";
+    title = t("steam.summary_unsupported_title");
+    text = t("steam.summary_unsupported_text", { loader: loaderName });
+  } else if (!ready) {
+    tone = "warn";
+    title = t("steam.summary_missing_title");
+    text = t("steam.summary_missing_text", { items: needs.join(", ") });
+  } else if (!profileReady) {
+    tone = "warn";
+    title = t("steam.summary_profile_title");
+    text = t("steam.summary_profile_text");
+  } else if (!steam.running) {
+    tone = steamFound ? "warn" : "danger";
+    title = steamFound ? t("steam.summary_steam_title") : t("steam.summary_not_found_title");
+    text = steamFound ? t("steam.summary_steam_text") : t("steam.summary_not_found_text");
+  }
+
+  const steamState = steam.running
+    ? t("steam.state_running")
+    : (steamFound ? t("steam.state_off") : t("steam.state_not_found"));
+  const steamTone = steam.running ? "ok" : (steamFound ? "warn" : "danger");
+  const e4Tone = !supported ? "muted" : (data.e4steam ? "ok" : "warn");
+  const e4State = !supported
+    ? t("steam.unavailable")
+    : (data.e4steam ? t("steam.state_installed") : t("steam.not_installed"));
+  const fabricTone = !data.requires_fabric_api ? "muted" : (data.fabric_api ? "ok" : "warn");
+  const fabricState = !data.requires_fabric_api
+    ? t("steam.state_not_required")
+    : (data.fabric_api ? t("steam.state_installed") : t("steam.not_installed"));
+
+  const installNeeded = supported && !ready;
+  const profileNeeded = supported && !profileReady;
+  const playHint = !supported
+    ? t("steam.unavailable")
+    : !ready ? t("steam.install_required")
+      : !profileReady ? t("steam.profile_not_ready")
+        : !steam.running ? t("steam.need_steam") : t("steam.play");
+  let footer = `<button class="btn" data-modal-close>${esc(t("common.close"))}</button>
+    <button class="btn" id="steamRecheck">${svg("refresh", 15)} ${esc(t("steam.recheck"))}</button>`;
+  if (!supported) {
+    footer += `<button class="btn" disabled>${esc(t("steam.unavailable"))}</button>`;
+  } else {
+    if (!steam.running && steamFound) {
+      footer += `<button class="btn" id="steamLaunchBtn">${svg("play", 15)} ${esc(t("steam.launch"))}</button>`;
+    }
+    if (installNeeded) {
+      footer += `<button class="btn btn-primary" id="steamInstallBtn">${svg("download", 15)} ${esc(t("steam.install_missing"))}</button>`;
+    }
+    if (profileNeeded) {
+      footer += `<button class="btn ${installNeeded ? "" : "btn-primary"}" id="steamInstallProfileBtn">${svg("download", 15)} ${esc(t("steam.install_profile"))}</button>`;
+    }
+    footer += `<button class="btn btn-primary" id="steamPlayBtn" ${playReady ? "" : "disabled"}
+      title="${esc(playHint)}">
+      ${svg("play", 15)} ${esc(t("steam.play"))}
+    </button>`;
+  }
+
   const root = openModal({
     title: t("steam.title"),
     wide: true,
     body: `
       <p class="hint">${esc(t("steam.subtitle"))}</p>
-      <div class="steam-status-grid">
-        <div class="steam-status-card">
-          <div class="steam-status-label">Steam</div>
-          <div class="steam-status-value">${steamBadge}</div>
-          ${steam.path ? `<div class="tiny muted">${esc(steam.path)}</div>` : ""}
-        </div>
-        <div class="steam-status-card">
-          <div class="steam-status-label">e4steam</div>
-          <div class="steam-status-value">${e4Badge} ${fabricBadge}</div>
-          <div class="tiny muted">${esc(t("steam.profile"))}: ${esc((data.profile && data.profile.name) || profile.name || "")} · ${esc(loader)}</div>
-        </div>
+      <div class="steam-summary ${tone}">
+        <div class="steam-summary-title">${esc(title)}</div>
+        <div class="steam-summary-text">${esc(text)}</div>
       </div>
-      <ol class="steam-steps">
+      <div class="steam-check-title">${esc(t("steam.checklist"))}</div>
+      <div class="steam-checklist">
+        ${steamCheck(t("steam.check_loader"), supported
+          ? t("steam.loader_supported", { loader: loaderName })
+          : t("steam.loader_unsupported", { loader: loaderName }),
+          supported ? "ok" : "danger")}
+        ${steamCheck(t("steam.check_steam"), steamState, steamTone)}
+        ${steamCheck(t("steam.check_e4steam"), e4State, e4Tone)}
+        ${steamCheck(t("steam.check_fabric"), fabricState, fabricTone)}
+        ${steamCheck(t("steam.check_profile"), profileReady
+          ? t("steam.state_ok") : t("steam.state_not_installed"),
+          profileReady ? "ok" : "warn")}
+      </div>
+      ${supported ? `<ol class="steam-steps">
         <li>${esc(t("steam.step1"))}</li>
         <li>${esc(t("steam.step2"))}</li>
         <li>${esc(t("steam.step3"))}</li>
         <li>${esc(t("steam.step4"))}</li>
-      </ol>
+      </ol>` : ""}
       <p class="hint">${esc(t("steam.same_pack"))}</p>
-      ${data.profile_ready ? "" : `<p class="hint">${esc(t("steam.profile_not_ready"))}</p>`}
-      ${supported ? "" : `<p class="hint">${esc(t("steam.need_loader"))}</p>`}
+      ${!supported ? `<p class="hint">${esc(t("steam.need_loader"))}</p>` : ""}
       <p class="hint">${esc(t("steam.appid"))}</p>
       <p class="hint">${esc(t("steam.third_party"))}</p>
       ${steam.supported ? "" : `<p class="hint">${esc(t("steam.windows"))}</p>`}`,
-    footer: `
-      <button class="btn" data-modal-close>${esc(t("common.close"))}</button>
-      ${steam.running ? "" : `<button class="btn" id="steamLaunchBtn">${svg("play", 15)} ${esc(t("steam.launch"))}</button>`}
-      <button class="btn" id="steamInstallBtn" ${supported ? "" : "disabled"}>
-        ${svg("download", 15)} ${esc(data.ready ? t("steam.repair") : t("steam.install"))}
-      </button>
-      <button class="btn btn-primary" id="steamPlayBtn" ${supported && playReady ? "" : "disabled"}>
-        ${svg("play", 15)} ${esc(t("steam.play"))}
-      </button>`,
+    footer,
+  });
+
+  root.querySelector("#steamRecheck")?.addEventListener("click", () => {
+    openSteamModal(profile);
   });
 
   root.querySelector("#steamLaunchBtn")?.addEventListener("click", async () => {
     try {
-      const result = await api("/api/steam/launch", { method: "POST" });
-      const status = (result.steam && result.steam.running) || result.running;
-      toast("success", t("steam.launch"),
-        status ? t("steam.running") : t("steam.launch_hint"));
-      if (status) closeModal();
+      await api("/api/steam/launch", { method: "POST" });
+      closeModal();
+      toast("success", t("steam.launch"), t("steam.launch_hint"));
     } catch (err) {
       toast("error", t("steam.error"), err.message);
     }
@@ -3855,12 +3924,21 @@ async function openSteamModal(profile) {
     }
   });
 
+  root.querySelector("#steamInstallProfileBtn")?.addEventListener("click", () => {
+    installProfile(profile.id);
+    closeModal();
+  });
+
   root.querySelector("#steamPlayBtn")?.addEventListener("click", async () => {
-    if (!data.ready) {
+    if (!supported) {
+      toast("error", t("steam.error"), t("steam.unavailable"));
+      return;
+    }
+    if (!ready) {
       toast("error", t("steam.error"), t("steam.install_required"));
       return;
     }
-    if (!data.profile_ready) {
+    if (!profileReady) {
       toast("error", t("steam.error"), t("steam.profile_not_ready"));
       return;
     }

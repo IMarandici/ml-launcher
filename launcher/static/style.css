@@ -645,7 +645,7 @@ img { max-width: 100%; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 22px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: #0f151d; z-index: 2; }
 .modal-head h2 { font-size: 17px; }
 .modal-body { padding: 20px 22px; }
-.modal-foot { display: flex; justify-content: flex-end; gap: 9px; padding: 15px 22px; border-top: 1px solid var(--border); position: sticky; bottom: 0; background: #0f151d; }
+.modal-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 9px; padding: 15px 22px; border-top: 1px solid var(--border); position: sticky; bottom: 0; background: #0f151d; }
 .modal-close { border: 0; background: transparent; color: var(--muted); width: 32px; height: 32px; border-radius: 9px; font-size: 20px; line-height: 1; }
 .modal-close:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
 
@@ -1619,3 +1619,41 @@ html[data-theme="glass"] .modal-foot {
 @media (max-width: 700px) {
   .steam-status-grid { grid-template-columns: 1fr; }
 }
+
+/* ------------------------------------------------------------------ steam status */
+.steam-summary {
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  padding: 11px 13px;
+  margin: 10px 0 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.steam-summary.ok { border-color: rgba(52, 211, 153, 0.45); background: rgba(52, 211, 153, 0.07); }
+.steam-summary.warn { border-color: rgba(251, 191, 36, 0.45); background: rgba(251, 191, 36, 0.07); }
+.steam-summary.danger { border-color: rgba(248, 113, 113, 0.5); background: rgba(248, 113, 113, 0.08); }
+.steam-summary-title { font-weight: 700; font-size: 13px; }
+.steam-summary-text { color: var(--muted); font-size: 12px; margin-top: 3px; line-height: 1.5; }
+.steam-check-title {
+  color: var(--muted);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin: 10px 0 5px;
+}
+.steam-checklist { display: flex; flex-direction: column; gap: 4px; }
+.steam-check {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+  font-size: 12px;
+}
+.steam-mark { text-align: center; font-weight: 700; color: var(--muted); }
+.steam-check.ok .steam-mark { color: #34d399; }
+.steam-check.warn .steam-mark { color: #fbbf24; }
+.steam-check.danger .steam-mark { color: #f87171; }
+.steam-check-value { color: var(--muted); text-align: right; white-space: nowrap; }
+.steam-check-label { font-weight: 600; }
