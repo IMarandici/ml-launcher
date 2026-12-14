@@ -179,6 +179,23 @@ class LaunchBuildTest(unittest.TestCase):
         self.assertTrue(log_path.is_file())
         self.assertEqual(log_path.parent, self.app.paths.profile_dir(self.profile["id"]) / "logs")
 
+    def test_launch_updates_discord_presence(self):
+        import time
+
+        self.app.profiles.is_ready = lambda profile: True
+        calls = []
+        self.app.richpresence.playing = lambda profile: calls.append(
+            ("playing", profile.get("name"))
+        )
+        self.app.richpresence.idle = lambda: calls.append(("idle",))
+        with mock.patch("launcher.launch.subprocess.Popen", return_value=FakeProcess()):
+            self.app.launch.launch(self.profile["id"])
+        for _ in range(200):
+            if ("idle",) in calls:
+                break
+            time.sleep(0.02)
+        self.assertEqual(calls, [("playing", "Pack"), ("idle",)])
+
     def test_launch_requires_ready_profile(self):
         with self.assertRaises(LaunchError):
             self.app.launch.launch(self.profile["id"])

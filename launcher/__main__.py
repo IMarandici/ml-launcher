@@ -95,6 +95,8 @@ def main(argv: list[str] | None = None) -> int:
                 server.server_close()
     except KeyboardInterrupt:
         logger.info("Остановка по Ctrl+C")
+    finally:
+        app.richpresence.stop()
     return 0
 
 

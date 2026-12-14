@@ -22,6 +22,13 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "java_path": "",
     "curseforge_api_key": "",
     "microsoft_client_id": "",
+    "discord": {
+        # Rich Presence: статус в профиле Discord. Без Application ID
+        # подключение не запускается.
+        "enabled": True,
+        "client_id": "1582012844323381270",
+        "large_image": "",
+    },
     "downloads": {"concurrency": 8, "retries": 3},
     "network": {
         "download_source": "official",
@@ -112,6 +119,14 @@ class Config:
                 if "check_updates" in raw_config:
                     updates["auto_check"] = bool(raw_config.get("check_updates"))
                 updates["migrated"] = True
+                migrated = True
+            discord = self.data.get("discord")
+            if isinstance(discord, dict) and not discord.get("default_id_applied"):
+                # Владелец лаунчера один раз получает встроенный Application ID,
+                # но после этого может очистить поле и оно останется пустым.
+                if not str(discord.get("client_id") or "").strip():
+                    discord["client_id"] = DEFAULT_CONFIG["discord"]["client_id"]
+                discord["default_id_applied"] = True
                 migrated = True
             if migrated or not self.path.exists():
                 self.save()

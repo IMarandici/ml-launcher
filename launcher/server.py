@@ -350,6 +350,9 @@ def dispatch(h: "BaseHTTPRequestHandler", state: ServerState, method: str,
     if parts == ["running"] and method == "GET":
         return {"running": app.launch.running()}
 
+    if parts == ["rich-presence"] and method == "GET":
+        return app.richpresence.status()
+
     # ---------------------------------------------------------------- steam
     if parts == ["steam"] and method == "GET":
         return {"steam": app.steam.status()}
@@ -1023,6 +1026,23 @@ def _update_settings(app: App, body: dict) -> dict:
         app.config.set("curseforge_api_key", str(body["curseforge_api_key"] or "").strip())
     if "microsoft_client_id" in body:
         app.config.set("microsoft_client_id", str(body["microsoft_client_id"] or "").strip())
+    if "discord" in body and isinstance(body["discord"], dict):
+        incoming = body["discord"]
+        patch: dict[str, Any] = {}
+        if "enabled" in incoming:
+            patch["enabled"] = bool(incoming.get("enabled"))
+        if "client_id" in incoming:
+            client_id = str(incoming.get("client_id") or "").strip()
+            if client_id and not re.fullmatch(r"\d{15,25}", client_id):
+                raise ApiError("Application ID Discord должен состоять из цифр")
+            patch["client_id"] = client_id
+        if "large_image" in incoming:
+            large_image = str(incoming.get("large_image") or "").strip()[:64]
+            if large_image and not re.fullmatch(r"[A-Za-z0-9_-]+", large_image):
+                raise ApiError("Ключ картинки Discord: только буквы, цифры, _ и -")
+            patch["large_image"] = large_image
+        if patch:
+            app.config.patch_section("discord", patch)
     if "java_path" in body:
         value = str(body["java_path"] or "").strip()
         if value:
@@ -1079,6 +1099,8 @@ def _update_settings(app: App, body: dict) -> dict:
             app.config.patch_section("updates", patch)
     if body.get("reload_i18n"):
         app.i18n.reload()
+    # Язык, Application ID и ключ картинки влияют на текст и подключение.
+    app.richpresence.refresh_config()
     return {
         "config": app.config.public(),
         "language": app.language,

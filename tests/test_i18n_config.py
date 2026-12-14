@@ -170,6 +170,29 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(config.get("microsoft_client_id"), "")
         self.assertEqual(read_json(path)["microsoft_client_id"], "")
 
+    def test_discord_default_application_id_is_applied_once(self):
+        path = self.root / "launcher_config.json"
+        path.write_text(
+            json.dumps({"discord": {"enabled": True, "client_id": ""}}), "utf-8"
+        )
+        config = Config(path)
+        discord = config.get("discord")
+        self.assertEqual(discord["client_id"], DEFAULT_CONFIG["discord"]["client_id"])
+        self.assertTrue(discord["default_id_applied"])
+
+        # После миграции пустое поле — осознанный выбор пользователя.
+        config.patch_section("discord", {"client_id": ""})
+        again = Config(path)
+        self.assertEqual(again.get("discord")["client_id"], "")
+
+    def test_custom_discord_application_id_is_kept(self):
+        path = self.root / "launcher_config.json"
+        path.write_text(
+            json.dumps({"discord": {"client_id": "111111111111111111"}}), "utf-8"
+        )
+        config = Config(path)
+        self.assertEqual(config.get("discord")["client_id"], "111111111111111111")
+
     def test_custom_microsoft_client_id_is_kept(self):
         path = self.root / "launcher_config.json"
         path.write_text(

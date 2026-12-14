@@ -19,6 +19,7 @@ from .net import HttpClient, list_mirrors
 from .packcode import PackCodeService
 from .paths import Paths
 from .profiles import ProfileService
+from .richpresence import RichPresenceService
 from .steam import SteamService
 from .tasks import TaskManager
 from .updates import UpdateService
@@ -56,6 +57,7 @@ class App:
         self.packcode = PackCodeService(self)
         self.steam = SteamService(self)
         self.launch = LaunchService(self)
+        self.richpresence = RichPresenceService(self)
         self.updates = UpdateService(self)
         self.name = APP_NAME
         self.version = __version__
@@ -93,5 +95,6 @@ class App:
             "installed_versions": self.minecraft.installed(),
             "java_runtimes": self.java.installed(),
             "running": self.launch.running(),
+            "rich_presence": self.richpresence.status(),
             "tasks": self.tasks.list()[:10],
         }

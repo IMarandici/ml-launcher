@@ -2843,6 +2843,27 @@ function initColorPicker(host) {
   draw();
 }
 
+function discordStatusText(status) {
+  if (!status || !status.enabled) return t("settings.discord_off");
+  if (status.connected) return t("settings.discord_connected");
+  if (status.error) return status.error;
+  if (!status.configured) return t("settings.discord_no_id");
+  return t("settings.discord_waiting");
+}
+
+async function refreshDiscordStatus() {
+  try {
+    const data = await api("/api/rich-presence");
+    if (S.boot) S.boot.rich_presence = data;
+    const status = el("discordStatus");
+    if (status) status.textContent = discordStatusText(data);
+    return data;
+  } catch (err) {
+    toast("error", t("common.error"), err.message);
+    return null;
+  }
+}
+
 function renderSettings(host) {
   const config = (S.boot && S.boot.config) || {};
   const memory = config.memory || {};
@@ -2850,6 +2871,8 @@ function renderSettings(host) {
   const downloads = config.downloads || {};
   const network = config.network || {};
   const updates = config.updates || {};
+  const discord = config.discord || {};
+  const presence = (S.boot && S.boot.rich_presence) || {};
   const ui = config.ui || {};
   const accents = accentsFromUi(ui);
   const accentTarget = S.accentTarget === "left" ? "left" : "right";
@@ -3001,6 +3024,23 @@ function renderSettings(host) {
             <input class="input" name="microsoft_client_id" value="${esc(config.microsoft_client_id || "")}" placeholder="c36a9fb6-4f2a-41ff-90bd-ae7cc92031eb">
             <div class="hint">${esc(t("settings.ms_hint"))}</div>
           </div>
+          <div class="divider"></div>
+          <div class="card-sub">${esc(t("settings.discord"))}</div>
+          <label class="check"><input type="checkbox" name="discord_enabled" ${discord.enabled !== false ? "checked" : ""}> ${esc(t("settings.discord_enabled"))}</label>
+          <div class="field">
+            <label>${esc(t("settings.discord_client_id"))}</label>
+            <input class="input" name="discord_client_id" value="${esc(discord.client_id || "")}" placeholder="123456789012345678" spellcheck="false">
+            <div class="hint">${esc(t("settings.discord_client_id_hint"))}</div>
+          </div>
+          <div class="field">
+            <label>${esc(t("settings.discord_large_image"))}</label>
+            <input class="input" name="discord_large_image" value="${esc(discord.large_image || "")}" placeholder="ml_launcher" spellcheck="false">
+            <div class="hint">${esc(t("settings.discord_large_image_hint"))}</div>
+          </div>
+          <div class="kv"><span>${esc(t("settings.discord_status"))}</span><span id="discordStatus" class="muted">${esc(discordStatusText(presence))}</span></div>
+          <div class="settings-actions">
+            <button type="button" class="btn btn-sm" id="discordCheck">${svg("refresh", 14)} ${esc(t("settings.discord_check"))}</button>
+          </div>
           </div>
         </details>
 
@@ -3091,6 +3131,7 @@ function renderSettings(host) {
     } catch (err) { toast("error", t("common.error"), err.message); }
   });
   el("testNetworkBtn")?.addEventListener("click", testNetwork);
+  el("discordCheck")?.addEventListener("click", refreshDiscordStatus);
   const sourceSelect = el("downloadSource");
   const updateSourceHint = () => {
     const mode = String(sourceSelect?.value || "official");
@@ -3327,6 +3368,11 @@ async function saveSettings(silent = false) {
     },
     java_path: String(data.get("java_path") || ""),
     microsoft_client_id: String(data.get("microsoft_client_id") || ""),
+    discord: {
+      enabled: data.get("discord_enabled") === "on",
+      client_id: String(data.get("discord_client_id") || "").trim(),
+      large_image: String(data.get("discord_large_image") || "").trim(),
+    },
     updates: {
       repo: String(data.get("update_repo") || ""),
       auto_check: data.get("update_auto") === "on",
@@ -3345,6 +3391,7 @@ async function saveSettings(silent = false) {
       if (S.boot) S.boot.update = S.update;
     }
     if (!silent) toast("success", t("settings.saved"));
+    setTimeout(refreshDiscordStatus, 700);
     return true;
   } catch (err) {
     if (silent) throw err;

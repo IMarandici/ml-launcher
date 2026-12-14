@@ -142,6 +142,10 @@ class LaunchService:
 
         self._processes[profile_id] = process
         self.app.profiles.touch(profile_id)
+        try:
+            self.app.richpresence.playing(profile)
+        except Exception:  # noqa: BLE001
+            pass
         started = time.time()
 
         def waiter() -> None:
@@ -153,6 +157,7 @@ class LaunchService:
                 # интерфейс успеет увидеть «не запущен» со старым временем.
                 self.app.profiles.add_play_time(profile_id, int(time.time() - started))
                 self._processes.pop(profile_id, None)
+                self._refresh_presence()
 
         threading.Thread(target=waiter, daemon=True, name=f"wait-{profile_id}").start()
         info.update({
@@ -166,6 +171,18 @@ class LaunchService:
 
     def running(self) -> dict[str, int]:
         return {pid: proc.pid for pid, proc in self._processes.items() if proc.poll() is None}
+
+    def _refresh_presence(self) -> None:
+        """Статус Discord: играет другая сборка или снова меню лаунчера."""
+        remaining = self.running()
+        if not remaining:
+            self.app.richpresence.idle()
+            return
+        profile_id = next(iter(remaining))
+        try:
+            self.app.richpresence.playing(self.app.profiles.get(profile_id))
+        except Exception:  # noqa: BLE001
+            self.app.richpresence.idle()
 
     def stop(self, profile_id: str) -> bool:
         process = self._processes.get(profile_id)
