@@ -160,6 +160,8 @@ class ServerTest(unittest.TestCase):
         self.assertIn("settings-details", text)
         self.assertIn("packPreviewInstall", text)
         self.assertIn("data-toast-update", text)
+        self.assertIn("data-toast-apply", text)
+        self.assertIn("showUpdateNotification", text)
 
     def test_steam_endpoints(self):
         self.app.steam.status = lambda: {

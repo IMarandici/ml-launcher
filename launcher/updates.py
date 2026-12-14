@@ -152,6 +152,7 @@ class UpdateService:
 
     def status(self) -> dict[str, Any]:
         last = self.last() or {}
+        pending = self.pending()
         return {
             "supported": self.supported(),
             "repo": self.repo(),
@@ -161,7 +162,8 @@ class UpdateService:
             "latest": last.get("latest") or "",
             "available": bool(last.get("available")),
             "checked_at": last.get("checked_at") or 0,
-            "pending": self.pending() is not None,
+            "pending": pending is not None,
+            "pending_version": str((pending or {}).get("version") or ""),
         }
 
     # ------------------------------------------------------------------ кэш

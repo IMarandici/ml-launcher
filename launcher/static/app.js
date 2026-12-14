@@ -31,6 +31,7 @@ const S = {
   dockMinimized: false,
   update: null,
   updateBusy: false,
+  updateToast: null,
   mods: {
     profileId: null,
     provider: "modrinth",
@@ -449,9 +450,7 @@ function qsa(sel, root = document) {
 }
 
 /* ================================================================== toasts */
-function toast(kind, title, message = "", actionHtml = "", iconUrl = "") {
-  const host = el("toasts");
-  const node = document.createElement("div");
+function fillToast(node, kind, title, message = "", actionHtml = "", iconUrl = "") {
   node.className = `toast ${kind}`;
   const icon = kind === "error" ? "alert" : kind === "success" ? "check" : "spark";
   const custom = String(iconUrl || "").trim();
@@ -465,13 +464,22 @@ function toast(kind, title, message = "", actionHtml = "", iconUrl = "") {
     ${iconHtml}
     <div class="t-body"><strong>${esc(title)}</strong>${message ? `<span>${esc(message)}</span>` : ""}${actionHtml}</div>
     <button class="toast-close" type="button" aria-label="${esc(t("common.close"))}" title="${esc(t("common.close"))}">×</button>`;
-  host.appendChild(node);
   node.querySelector(".toast-close")?.addEventListener("click", () => node.remove());
-  setTimeout(() => {
-    node.style.opacity = "0";
-    node.style.transition = "opacity .25s";
-    setTimeout(() => node.remove(), 260);
-  }, kind === "error" ? 7000 : actionHtml ? 10000 : 4200);
+}
+
+function toast(kind, title, message = "", actionHtml = "", iconUrl = "", options = {}) {
+  const host = el("toasts");
+  const node = document.createElement("div");
+  fillToast(node, kind, title, message, actionHtml, iconUrl);
+  host.appendChild(node);
+  if (!options.persistent) {
+    const timeout = Number(options.timeout ?? (kind === "error" ? 7000 : actionHtml ? 10000 : 4200));
+    setTimeout(() => {
+      node.style.opacity = "0";
+      node.style.transition = "opacity .25s";
+      setTimeout(() => node.remove(), 260);
+    }, timeout);
+  }
   return node;
 }
 
@@ -758,6 +766,9 @@ function handleTaskFinished(task) {
 
   if (task.status === "error") {
     toast("error", t("toast.task_error", { title: task.clientName || task.title }), task.error || "");
+    if (task.kind === "update" && S.updateToast?.isConnected) {
+      S.updateToast = showUpdateNotification(currentUpdate(), S.updateToast);
+    }
     checkNetworkHint();
     if (task.kind === "mods-update" && S.view === "mods" && S.mods.provider === "local") {
       checkModUpdates(true);
@@ -765,6 +776,9 @@ function handleTaskFinished(task) {
   } else if (task.status === "cancelled") {
     toast("info", t("tasks.cancelled"), task.clientName || task.title, "",
       task.clientIcon || "");
+    if (task.kind === "update" && S.updateToast?.isConnected) {
+      S.updateToast = showUpdateNotification(currentUpdate(), S.updateToast);
+    }
     if (task.kind === "mods-update" && S.view === "mods" && S.mods.provider === "local") {
       checkModUpdates(true);
     }
@@ -803,10 +817,21 @@ function handleTaskFinished(task) {
       toast("success", t("mods.installed_done"), task.clientName || "", "",
         task.clientIcon || "");
     } else if (task.kind === "update") {
-      toast("success", t("settings.updates_downloaded"),
-        (task.result && task.result.version) || "");
-      refreshUpdateStatus().then((info) => {
-        if (S.view === "settings") renderUpdateBox(info);
+      const version = (task.result && task.result.version) || "";
+      const optimistic = {
+        ...currentUpdate(),
+        pending: true,
+        pending_version: version || currentUpdate().pending_version || "",
+        latest: version || currentUpdate().latest || "",
+      };
+      S.update = optimistic;
+      if (S.boot) S.boot.update = optimistic;
+      S.updateToast = showUpdateNotification(optimistic, S.updateToast);
+      refreshUpdateStatus().then((fresh) => {
+        S.update = fresh;
+        if (S.boot) S.boot.update = fresh;
+        S.updateToast = showUpdateNotification(fresh, S.updateToast);
+        if (S.view === "settings") renderUpdateBox(fresh);
       });
     } else {
       toast("success", task.title, t("common.success"));
@@ -3174,8 +3199,8 @@ function renderSettings(host) {
   });
   initColorPicker(host);
   el("checkUpdateBtn")?.addEventListener("click", () => checkForUpdates(true));
-  el("downloadUpdateBtn")?.addEventListener("click", downloadUpdate);
-  el("applyUpdateBtn")?.addEventListener("click", applyUpdate);
+  el("downloadUpdateBtn")?.addEventListener("click", () => downloadUpdate());
+  el("applyUpdateBtn")?.addEventListener("click", () => applyUpdate());
   if (updateInfo.latest) renderUpdateBox(updateInfo);
 }
 
@@ -3235,6 +3260,14 @@ async function refreshUpdateStatus() {
   return currentUpdate();
 }
 
+function updatePendingReady(info) {
+  if (!info || !info.pending) return false;
+  const pendingVersion = String(info.pending_version || "").trim();
+  const latest = String(info.latest || "").trim();
+  if (!pendingVersion || !latest) return true;
+  return pendingVersion === latest;
+}
+
 function renderUpdateBox(info) {
   const box = el("updateResult");
   if (!box) return;
@@ -3248,6 +3281,7 @@ function renderUpdateBox(info) {
     box.innerHTML = `<span class="badge red">${esc(info.error)}</span>`;
     return;
   }
+  const pendingReady = updatePendingReady(info);
   const rows = [];
   if (info.latest) {
     rows.push(`<div class="kv"><span>${esc(t("settings.updates_latest"))}</span><span class="filename">${esc(info.latest)}</span></div>`);
@@ -3256,18 +3290,77 @@ function renderUpdateBox(info) {
     rows.push(`<span class="badge green">${esc(t("settings.updates_available", { version: info.latest || "" }))}</span>`);
     if (info.notes) rows.push(`<div class="update-notes">${esc(info.notes)}</div>`);
   }
-  if (info.pending) {
+  if (pendingReady) {
     rows.push(`<span class="badge">${esc(t("settings.updates_pending"))}</span>`);
   } else if (!info.available && info.latest) {
     rows.push(`<span class="badge">${esc(t("settings.updates_latest_ok"))}</span>`);
   }
   box.innerHTML = rows.join("");
   const download = el("downloadUpdateBtn");
-  if (download) download.hidden = !info.available || !!info.pending;
+  if (download) download.hidden = !info.available || pendingReady;
   const apply = el("applyUpdateBtn");
-  if (apply) apply.hidden = !info.pending;
+  if (apply) apply.hidden = !pendingReady;
   const hint = el("updateHint");
   if (hint) hint.textContent = info.supported ? "" : t("settings.updates_exe_only");
+}
+
+function updateToastContent(info) {
+  const pending = updatePendingReady(info);
+  const version = info.latest || "";
+  if (pending) {
+    return {
+      title: version
+        ? t("settings.updates_ready", { version })
+        : t("settings.updates_downloaded"),
+      message: t("settings.updates_ready_hint"),
+      actionHtml: `<div class="toast-action">
+        <button class="btn btn-sm btn-primary" type="button" data-toast-apply>
+          ${svg("refresh", 14)} ${esc(t("settings.updates_apply"))}
+        </button>
+      </div>`,
+    };
+  }
+  return {
+    title: t("settings.updates_found", { version }),
+    message: t("settings.updates_found_hint"),
+    actionHtml: `<div class="toast-action">
+      <button class="btn btn-sm btn-primary" type="button" data-toast-update>
+        ${svg("download", 14)} ${esc(t("settings.updates_download"))}
+      </button>
+    </div>`,
+  };
+}
+
+function showUpdateNotification(info, reuse = null) {
+  if (!info) return null;
+  const pending = updatePendingReady(info);
+  if (!pending && !info.available) return null;
+  const content = updateToastContent(info);
+  let node = reuse && reuse.isConnected ? reuse : null;
+  if (node) {
+    fillToast(node, "info", content.title, content.message, content.actionHtml);
+  } else {
+    node = toast("info", content.title, content.message, content.actionHtml, "", { persistent: true });
+  }
+  S.updateToast = node;
+  node.querySelector("[data-toast-update]")?.addEventListener("click", async (event) => {
+    event.stopPropagation();
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.innerHTML = `${svg("download", 14)} ${esc(t("settings.updates_downloading"))}`;
+    const ok = await downloadUpdate(true);
+    if (!ok && node.isConnected) {
+      S.updateToast = showUpdateNotification(currentUpdate(), node);
+    }
+  });
+  node.querySelector("[data-toast-apply]")?.addEventListener("click", async (event) => {
+    event.stopPropagation();
+    const button = event.currentTarget;
+    button.disabled = true;
+    const ok = await applyUpdate();
+    if (!ok && node.isConnected) button.disabled = false;
+  });
+  return node;
 }
 
 async function checkForUpdates(manual) {
@@ -3293,22 +3386,8 @@ async function checkForUpdates(manual) {
     S.update = { ...currentUpdate(), ...data.update };
     if (S.boot) S.boot.update = S.update;
     renderUpdateBox(S.update);
-    if (!manual && S.update.available) {
-      const note = toast(
-        "info",
-        t("settings.updates_found", { version: S.update.latest }),
-        t("settings.updates_found_hint"),
-        `<div class="toast-action">
-          <button class="btn btn-sm btn-primary" type="button" data-toast-update>
-            ${svg("download", 14)} ${esc(t("settings.updates_download"))}
-          </button>
-        </div>`
-      );
-      note?.querySelector("[data-toast-update]")?.addEventListener("click", (event) => {
-        event.stopPropagation();
-        event.currentTarget.disabled = true;
-        downloadUpdate();
-      });
+    if (!manual && (S.update.available || updatePendingReady(S.update))) {
+      S.updateToast = showUpdateNotification(S.update, S.updateToast);
     }
   } catch (err) {
     if (manual) renderUpdateBox({ ...currentUpdate(), error: err.message });
@@ -3319,26 +3398,30 @@ async function checkForUpdates(manual) {
   }
 }
 
-async function downloadUpdate() {
+async function downloadUpdate(quiet = false) {
   const info = currentUpdate();
   try {
     const data = await api("/api/update/download", { method: "POST", body: { version: info.latest || "" } });
     trackTask(data.task);
-    toast("success", t("settings.updates_download_started"));
+    if (!quiet) toast("success", t("settings.updates_download_started"));
+    return true;
   } catch (err) {
     toast("error", t("common.error"), err.message);
+    return false;
   }
 }
 
 async function applyUpdate() {
-  if (S.updateBusy) return;
+  if (S.updateBusy) return false;
   S.updateBusy = true;
   try {
     await api("/api/update/apply", { method: "POST", body: {} });
     toast("info", t("settings.updates_restarting"));
+    return true;
   } catch (err) {
     S.updateBusy = false;
     toast("error", t("common.error"), err.message);
+    return false;
   }
 }
 

@@ -190,6 +190,7 @@ class UpdatesTest(unittest.TestCase):
         self.assertEqual(dest.read_bytes(), PAYLOAD)
         self.assertEqual(pending["version"], "1.4.0")
         self.assertEqual(self.service.pending()["version"], "1.4.0")
+        self.assertEqual(self.service.status()["pending_version"], "1.4.0")
         self.assertEqual(task.percent, 100.0)
         self.assertIn("SHA-256", "\n".join(task.logs))
 
