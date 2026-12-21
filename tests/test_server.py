@@ -219,6 +219,20 @@ class ServerTest(unittest.TestCase):
         status, error = self.json("POST", "/api/pack-code/preview", {"code": "bad"})
         self.assertEqual(status, 400)
 
+    def test_version_is_consistent_across_endpoints(self):
+        from launcher import USER_AGENT, __version__
+
+        status, data = self.json("GET", "/api/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(data["version"], __version__)
+        self.assertIn(f"MLLauncher/{__version__}", USER_AGENT)
+        status, data = self.json("GET", "/api/bootstrap")
+        self.assertEqual(status, 200)
+        self.assertEqual(data["app"]["version"], __version__)
+        status, _, headers = self.request("GET", "/api/health")
+        self.assertEqual(status, 200)
+        self.assertIn(f"MLLauncher/{__version__}", headers.get("Server", ""))
+
     def test_bootstrap(self):
         status, data = self.json("GET", "/api/bootstrap")
         self.assertEqual(status, 200)
@@ -569,6 +583,109 @@ class ServerTest(unittest.TestCase):
         status, data = self.json("GET", "/api/exports")
         self.assertEqual(status, 200)
         self.assertEqual(data["exports"][0]["file"], "pack.zip")
+
+    def test_exports_listing_includes_mrpack(self):
+        (self.root / "exports" / "pack.zip").write_bytes(b"PK")
+        (self.root / "exports" / "pack.mrpack").write_bytes(b"MRPACK")
+        status, data = self.json("GET", "/api/exports")
+        self.assertEqual(status, 200)
+        by_name = {item["file"]: item for item in data["exports"]}
+        self.assertEqual(set(by_name), {"pack.zip", "pack.mrpack"})
+        self.assertEqual(by_name["pack.mrpack"]["format"], "mrpack")
+        self.assertEqual(by_name["pack.zip"]["format"], "zip")
+
+    def test_modrinth_categories_and_versions_routes(self):
+        class ApiHttp:
+            @staticmethod
+            def get_json(url, headers=None, timeout=None):
+                if url.endswith("/tag/category"):
+                    return [
+                        {"name": "optimization", "project_type": "mod", "header": "performance"},
+                        {"name": "adventure", "project_type": "modpack", "header": "adventure"},
+                    ]
+                if "/projects?ids=" in url:
+                    return []
+                if url.endswith("/project/sodium/version"):
+                    return [{
+                        "id": "v1", "name": "Sodium 1", "version_number": "1.0",
+                        "version_type": "release", "game_versions": ["1.20.1"],
+                        "loaders": ["fabric"], "files": [], "dependencies": [],
+                    }]
+                raise AssertionError(url)
+
+        self.app.http = ApiHttp()
+        status, data = self.json("GET", "/api/mods/categories?kind=mod")
+        self.assertEqual(status, 200)
+        self.assertEqual([item["name"] for item in data["categories"]], ["optimization"])
+
+        status, data = self.json(
+            "GET",
+            "/api/mods/modrinth/sodium/versions?kind=mod&mc=1.20.1&loader=fabric&compatible=1",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(data["total"], 1)
+        self.assertEqual(data["versions"][0]["id"], "v1")
+
+        status, data = self.json("GET", "/api/mods/curseforge/1/versions?kind=mod")
+        self.assertEqual(status, 200)
+        self.assertFalse(data["supported"])
+
+    def test_export_mrpack_route_and_download(self):
+        profile = self.app.profiles.create({
+            "name": "Pack", "mc_version": "1.20.1",
+            "loader": "fabric", "loader_version": "0.15.0",
+        })
+        called = []
+
+        def fake_export(profile_id, **kwargs):
+            called.append((profile_id, kwargs))
+            target = self.root / "exports" / "pack.mrpack"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"MRPACK")
+            return {
+                "path": "exports/pack.mrpack", "abs_path": str(target),
+                "size": 6, "filename": "pack.mrpack", "format": "mrpack",
+            }
+
+        self.app.archive.export_mrpack = fake_export
+        status, data = self.json(
+            "POST", f"/api/profiles/{profile['id']}/export",
+            {"include_saves": True, "format": "mrpack"},
+        )
+        self.assertEqual(status, 200)
+        task = self.wait_task(data["task"]["id"])
+        self.assertEqual(task["status"], "done", task.get("error"))
+        self.assertEqual(task["result"]["format"], "mrpack")
+        self.assertEqual(called[0][0], profile["id"])
+        self.assertTrue(called[0][1]["include_saves"])
+        status, raw, _ = self.request("GET", "/api/export/download?file=pack.mrpack")
+        self.assertEqual(status, 200)
+        self.assertEqual(raw, b"MRPACK")
+
+    def test_import_modrinth_version_id_passed_to_resolver(self):
+        resolved = []
+        downloads = []
+        self.fake_pack_download(downloads)
+        self.app.profiles.install = lambda pid, task: {"version_id": "1.20.1"}
+        found = {
+            "url": "https://cdn.modrinth.com/data/P/versions/V/pack.mrpack",
+            "filename": "pack.mrpack", "sha1": "c" * 40, "size": 10,
+            "title": "Pack", "version": "1.2.3",
+        }
+
+        def resolver(reference, version_id=None):
+            resolved.append((reference, version_id))
+            return dict(found)
+
+        self.app.archive.modrinth_pack_url = resolver
+        status, data = self.json("POST", "/api/import/modrinth", {
+            "url": "fabulously-optimized", "version_id": "VERSION-ID",
+        })
+        self.assertEqual(status, 200)
+        task = self.wait_task(data["task"]["id"])
+        self.assertEqual(task["status"], "done", task.get("error"))
+        self.assertEqual(resolved, [("fabulously-optimized", "VERSION-ID")])
+        self.assertEqual(downloads[0][1], "c" * 40)
 
     def wait_task(self, task_id, timeout=10):
         deadline = time.time() + timeout

@@ -357,6 +357,104 @@ class ModrinthTest(unittest.TestCase):
         with self.assertRaises(Exception):
             self.app.mods.remove(self.profile["id"], "../../launcher_config.json")
 
+    def test_search_modrinth_sort_and_category(self):
+        self.app.mods.search(
+            "modrinth", "", mc="1.20.1", loader="fabric",
+            sort="relevance", category="optimization",
+        )
+        url, _ = self.app.http.json_calls[-1]
+        self.assertIn("index=downloads", url)
+        self.assertIn("categories%3Aoptimization", url)
+        self.assertIn("categories%3Afabric", url)
+        self.assertIn("project_type%3Amod", url)
+
+        self.app.mods.search("modrinth", "sodium", sort="newest")
+        url, _ = self.app.http.json_calls[-1]
+        self.assertIn("index=newest", url)
+
+        self.app.mods.search("modrinth", "sodium", sort="unknown")
+        url, _ = self.app.http.json_calls[-1]
+        self.assertIn("index=relevance", url)
+
+    def test_modrinth_categories_are_cached_and_filtered(self):
+        calls = []
+
+        class TagsHttp:
+            @staticmethod
+            def get_json(url, headers=None, timeout=None):
+                calls.append(url)
+                return [
+                    {"name": "optimization", "project_type": "mod", "header": "performance"},
+                    {"name": "adventure", "project_type": "modpack", "header": "adventure"},
+                    {"name": "cursed", "project_type": "mod", "header": "fun"},
+                ]
+
+        self.app.http = TagsHttp()
+        categories = self.app.mods.categories("mod")
+        self.assertEqual([item["name"] for item in categories], ["cursed", "optimization"])
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(self.app.mods.categories("mod"), categories)
+        self.assertEqual(len(calls), 1)
+
+    def test_project_versions_maps_fields_and_filters(self):
+        class VersionsHttp:
+            @staticmethod
+            def get_json(url, headers=None, timeout=None):
+                if "/projects?ids=" in url:
+                    return [{"id": "dep", "title": "Fabric API"}]
+                return [
+                    {
+                        "id": "v2", "name": "Sodium 2", "version_number": "2.0",
+                        "version_type": "release",
+                        "game_versions": ["1.20.1"], "loaders": ["fabric"],
+                        "date_published": "2026-01-02T00:00:00Z", "downloads": 50,
+                        "changelog": "## Changes\n- Faster",
+                        "files": [{
+                            "primary": True, "filename": "sodium-2.jar", "size": 123,
+                            "url": "https://cdn.modrinth.com/sodium-2.jar",
+                            "hashes": {"sha1": "abc"},
+                        }],
+                        "dependencies": [
+                            {"project_id": "dep", "version_id": "d1", "dependency_type": "required"},
+                        ],
+                    },
+                    {
+                        "id": "v1", "name": "Sodium 1", "version_number": "1.0",
+                        "version_type": "beta",
+                        "game_versions": ["1.19.2"], "loaders": ["forge"],
+                        "files": [], "dependencies": [],
+                    },
+                ]
+
+        self.app.http = VersionsHttp()
+        result = self.app.mods.project_versions(
+            "modrinth", "sodium", kind="mod", mc="1.20.1", loader="fabric", compatible=True,
+        )
+        self.assertTrue(result["supported"])
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["compatible_total"], 1)
+        version = result["versions"][0]
+        self.assertEqual(version["id"], "v2")
+        self.assertEqual(version["filename"], "sodium-2.jar")
+        self.assertEqual(version["file_size"], 123)
+        self.assertEqual(version["changelog"], "## Changes\n- Faster")
+        self.assertTrue(version["compatible"])
+        self.assertEqual(version["dependencies"][0]["project_id"], "dep")
+        self.assertEqual(result["dependency_titles"], {"dep": "Fabric API"})
+
+        everything = self.app.mods.project_versions(
+            "modrinth", "sodium", kind="mod", mc="1.20.1", loader="fabric", compatible=False,
+        )
+        self.assertEqual(everything["total"], 2)
+        self.assertFalse(everything["versions"][1]["compatible"])
+
+    def test_install_uses_explicit_version_id(self):
+        entry = self.app.mods.install(
+            self.profile["id"], "modrinth", "sodium", version_id="v-old", kind="mod",
+        )
+        self.assertEqual(entry["version_id"], "v-old")
+        self.assertTrue(any(url.endswith("/old.jar") for url in self.app.http.downloads))
+
 
 class CurseForgeTest(unittest.TestCase):
     def setUp(self):

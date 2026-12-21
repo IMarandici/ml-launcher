@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 
+from . import __version__
 from .accounts import AuthError
 from .app import App
 from .archive import ArchiveError
@@ -60,7 +61,7 @@ def make_handler(state: ServerState) -> type[BaseHTTPRequestHandler]:
     paths = app.paths
 
     class Handler(BaseHTTPRequestHandler):
-        server_version = "MLLauncher/1.0"
+        server_version = f"MLLauncher/{__version__}"
         protocol_version = "HTTP/1.1"
 
         # ------------------------------------------------------------ utils
@@ -500,19 +501,23 @@ def dispatch(h: "BaseHTTPRequestHandler", state: ServerState, method: str,
         if action == "export" and method == "POST":
             include_saves = bool(body.get("include_saves"))
             filename = body.get("filename")
-            task = app.tasks.submit(
-                "export",
-                f"Экспорт: {profile_id}",
-                lambda t: app.archive.export(profile_id, include_saves=include_saves,
-                                            filename=filename, task=t),
-            )
+            export_format = str(body.get("format") or "zip").strip().lower()
+            if export_format == "mrpack":
+                runner = lambda t: app.archive.export_mrpack(  # noqa: E731
+                    profile_id, include_saves=include_saves, filename=filename, task=t
+                )
+            else:
+                runner = lambda t: app.archive.export(  # noqa: E731
+                    profile_id, include_saves=include_saves, filename=filename, task=t
+                )
+            task = app.tasks.submit("export", f"Экспорт: {profile_id}", runner)
             return {"task": task.to_dict()}
         if action == "logs" and method == "GET":
             lines = int((query.get("lines") or ["200"])[0])
             return {"log": _profile_log(app, profile_id, lines)}
 
     # -------------------------------------------------------------- mods
-    if parts[0] == "mods" and len(parts) >= 2 and parts[1] == "search" and method == "GET":
+    if parts == ["mods", "search"] and method == "GET":
         provider = (query.get("provider") or ["modrinth"])[0]
         kind = (query.get("kind") or ["mod"])[0]
         mc = (query.get("mc") or [""])[0]
@@ -520,11 +525,41 @@ def dispatch(h: "BaseHTTPRequestHandler", state: ServerState, method: str,
         search = (query.get("q") or [""])[0]
         offset = int((query.get("offset") or ["0"])[0])
         limit = int((query.get("limit") or ["20"])[0])
+        sort = (query.get("sort") or ["relevance"])[0]
+        category = (query.get("category") or [""])[0]
         try:
             return app.mods.search(provider, search, kind=kind, mc=mc, loader=loader,
-                                   offset=offset, limit=limit)
+                                   offset=offset, limit=limit, sort=sort, category=category)
         except Exception as exc:  # noqa: BLE001
             raise ApiError(str(exc), 502) from exc
+
+    if parts == ["mods", "categories"] and method == "GET":
+        kind = (query.get("kind") or ["mod"])[0]
+        return {"kind": kind, "categories": app.mods.categories(kind)}
+
+    if len(parts) == 4 and parts[0] == "mods" and parts[3] == "versions" and method == "GET":
+        provider = parts[1].lower()
+        project_id = parts[2]
+        if provider not in ("modrinth", "curseforge"):
+            raise ApiError("Неизвестный источник", 400)
+        try:
+            limit = int((query.get("limit") or ["40"])[0])
+        except ValueError:
+            limit = 40
+        try:
+            return app.mods.project_versions(
+                provider,
+                project_id,
+                kind=(query.get("kind") or ["mod"])[0],
+                mc=(query.get("mc") or [""])[0],
+                loader=(query.get("loader") or ["vanilla"])[0],
+                compatible=_flag(query, "compatible"),
+                limit=limit,
+            )
+        except ModError as exc:
+            raise ApiError(str(exc), 400) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise ApiError(f"Не удалось получить версии проекта: {exc}", 502) from exc
 
     if len(parts) == 3 and parts[0] == "packs" and method == "GET":
         provider = parts[1].lower()
@@ -660,7 +695,8 @@ def dispatch(h: "BaseHTTPRequestHandler", state: ServerState, method: str,
         ).strip()
         if not reference:
             raise ApiError("Укажите ссылку на сборку Modrinth")
-        task = _submit_modrinth_import(app, reference)
+        version_id = str(body.get("version_id") or "").strip() or None
+        task = _submit_modrinth_import(app, reference, version_id)
         return {"task": task.to_dict()}
 
     if parts == ["import", "curseforge"] and method == "POST":
@@ -682,12 +718,17 @@ def dispatch(h: "BaseHTTPRequestHandler", state: ServerState, method: str,
     if parts == ["exports"] and method == "GET":
         items = []
         if paths.exports.is_dir():
-            for file in sorted(paths.exports.glob("*.zip"), key=lambda p: p.stat().st_mtime, reverse=True):
+            archives = [
+                file for file in paths.exports.iterdir()
+                if file.is_file() and file.suffix.lower() in (".zip", ".mrpack")
+            ]
+            for file in sorted(archives, key=lambda p: p.stat().st_mtime, reverse=True):
                 stat = file.stat()
                 items.append({
                     "file": file.name,
                     "size": stat.st_size,
                     "modified": stat.st_mtime,
+                    "format": "mrpack" if file.suffix.lower() == ".mrpack" else "zip",
                 })
         return {"exports": items}
 
@@ -900,16 +941,23 @@ def _submit_curseforge_import(app: App, project_id: str, file_id: str | None = N
     return app.tasks.submit("import", title, run, meta={"curseforge": key})
 
 
-def _submit_modrinth_import(app: App, reference: str) -> Any:
+def _submit_modrinth_import(app: App, reference: str, version_id: str | None = None) -> Any:
+    version_id = str(version_id or "").strip() or None
     active = app.tasks.find_active(
-        "import", lambda task: task.meta.get("reference") == reference
+        "import",
+        lambda task: task.meta.get("reference") == reference
+        and task.meta.get("version_id") == (version_id or ""),
     )
     if active is not None:
         return active
 
     def run(task: Any) -> dict:
         task.progress(1, stage="import.resolve", detail=reference)
-        found = app.archive.modrinth_pack_url(reference)
+        # Старые тесты и подмены ждут вызов с одним аргументом.
+        if version_id:
+            found = app.archive.modrinth_pack_url(reference, version_id)
+        else:
+            found = app.archive.modrinth_pack_url(reference)
         task.check_cancelled()
         safe = safe_filename(found.get("filename") or "pack.mrpack", "pack.mrpack")
         if not safe.lower().endswith(".mrpack"):
@@ -949,7 +997,10 @@ def _submit_modrinth_import(app: App, reference: str) -> Any:
     title = f"Импорт Modrinth: {reference}"
     if len(title) > 80:
         title = title[:77] + "…"
-    return app.tasks.submit("import", title, run, meta={"reference": reference})
+    return app.tasks.submit(
+        "import", title, run,
+        meta={"reference": reference, "version_id": version_id or ""},
+    )
 
 
 def _submit_update_download(app: App, info: dict | None = None) -> Any:

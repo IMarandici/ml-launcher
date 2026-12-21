@@ -1,6 +1,6 @@
 # Builds MLLauncher.exe and publishes a GitHub release.
 # Usage:
-#   powershell -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Version 1.4.0 -Token github_pat_xxx -Notes "What's new"
+#   powershell -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Version 2.0.0 -Token github_pat_xxx -Notes "What's new"
 # The token is embedded into the exe so the launcher can read releases of a
 # private repository. It is stored only in launcher\_build_secrets.py, which
 # is excluded from git.

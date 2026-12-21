@@ -113,7 +113,7 @@ class Paths:
 
     def export_file(self, filename: str) -> Path:
         safe = re.sub(r"[^A-Za-zА-Яа-я0-9._ -]+", "_", Path(filename).name)
-        if not safe.lower().endswith(".zip"):
+        if not safe.lower().endswith((".zip", ".mrpack")):
             safe += ".zip"
         return self.join(self.exports, safe)
 

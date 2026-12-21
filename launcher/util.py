@@ -59,6 +59,14 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def sha512_file(path: Path) -> str:
+    digest = hashlib.sha512()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def verify_file(path: Path, sha1: str | None, size: int | None) -> bool:
     try:
         if not path.is_file():

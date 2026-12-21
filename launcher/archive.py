@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import time
@@ -18,6 +19,8 @@ from .util import (
     now_iso,
     read_json,
     safe_filename,
+    sha1_file,
+    sha512_file,
     write_json,
     zip_tree,
 )
@@ -138,6 +141,211 @@ class ArchiveService:
             "size": target.stat().st_size,
             "filename": target.name,
             "folders": folders,
+        }
+
+    # ---------------------------------------------------------- mrpack export
+    def export_mrpack(
+        self,
+        profile_id: str,
+        *,
+        include_saves: bool = False,
+        filename: str | None = None,
+        task: Any = None,
+    ) -> dict:
+        """Экспортирует профиль в формат сборок Modrinth (.mrpack).
+
+        Файлы, известные Modrinth (provider=modrinth и version_id), попадают
+        в files[] со ссылками CDN и хешами SHA1/SHA512. Всё остальное —
+        конфиги, options.txt, неизвестные моды, ресурспаки и шейдеры —
+        уходит в overrides/, чтобы сборка открывалась в любом лаунчере.
+        """
+        profile = self.app.profiles.get(profile_id)
+        directory = self.paths.profile_dir(profile_id)
+        mc_version = str(profile.get("mc_version") or "").strip()
+        if not mc_version:
+            raise ArchiveError("В профиле не указана версия Minecraft")
+        loader = str(profile.get("loader") or "vanilla").lower()
+        loader_version = str(profile.get("loader_version") or "").strip()
+
+        candidates: list[tuple[dict, Path, str]] = []
+        seen_rel: set[str] = set()
+        for item in profile.get("mods") or []:
+            if not isinstance(item, dict) or not item.get("file"):
+                continue
+            if str(item.get("provider") or "").lower() != "modrinth":
+                continue
+            if not str(item.get("version_id") or "").strip():
+                continue
+            try:
+                path = self.app.mods.resolve_file(profile_id, item["file"])
+            except Exception:  # noqa: BLE001
+                continue
+            if not path.is_file():
+                continue
+            try:
+                rel = path.relative_to(directory).as_posix()
+            except ValueError:
+                continue
+            if not rel or rel in seen_rel:
+                continue
+            seen_rel.add(rel)
+            candidates.append((item, path, rel))
+
+        versions = self._modrinth_versions(
+            [str(item.get("version_id") or "") for item, _, _ in candidates]
+        )
+        projects = self._modrinth_projects([
+            str(version.get("project_id") or "")
+            for version in versions.values()
+            if isinstance(version, dict)
+        ])
+
+        files_out: list[dict[str, Any]] = []
+        skip_rel: set[str] = set()
+        for item, path, rel in candidates:
+            version = versions.get(str(item.get("version_id") or ""))
+            if not isinstance(version, dict):
+                continue
+            local_sha1 = sha1_file(path)
+            matched = None
+            for entry in version.get("files") or []:
+                if not isinstance(entry, dict):
+                    continue
+                api_sha1 = str((entry.get("hashes") or {}).get("sha1") or "").lower()
+                if api_sha1 and api_sha1 == local_sha1:
+                    matched = entry
+                    break
+            if not matched or not str(matched.get("url") or ""):
+                # Локальный файл отличается от версии Modrinth — отдадим его
+                # как override, чтобы архив остался корректным.
+                continue
+            project = projects.get(str(version.get("project_id") or ""))
+            files_out.append({
+                "path": rel,
+                "hashes": {"sha1": local_sha1, "sha512": sha512_file(path)},
+                "env": self._mrpack_env(project),
+                "downloads": [str(matched["url"])],
+                "fileSize": path.stat().st_size,
+            })
+            skip_rel.add(rel)
+
+        dependencies: dict[str, str] = {"minecraft": mc_version}
+        loader_key = {
+            "fabric": "fabric-loader",
+            "quilt": "quilt-loader",
+            "forge": "forge",
+            "neoforge": "neoforge",
+        }.get(loader)
+        if loader_key and loader_version:
+            dependencies[loader_key] = loader_version
+
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        index = {
+            "formatVersion": 1,
+            "game": "minecraft",
+            "versionId": time.strftime("%Y.%m.%d-%H%M%S"),
+            "name": str(profile.get("name") or "ML Launcher Pack"),
+            "summary": str(
+                profile.get("notes") or f"Minecraft {mc_version} · {loader} · ML Launcher"
+            )[:512],
+            "files": files_out,
+            "dependencies": dependencies,
+        }
+
+        if not filename:
+            base = safe_filename(profile.get("name") or "profile", "profile")
+            filename = f"{base}-{mc_version or 'mc'}-{stamp}.mrpack"
+        elif not str(filename).lower().endswith(".mrpack"):
+            filename = f"{Path(str(filename)).stem or 'pack'}.mrpack"
+        target = self.paths.export_file(filename)
+        if target.exists():
+            target = self.paths.export_file(f"{target.stem}-{new_id('')}{target.suffix}")
+
+        override_entries: list[tuple[Path, str]] = []
+        folders = list(PACK_FOLDERS) + (list(OPTIONAL_FOLDERS) if include_saves else [])
+        for folder in folders:
+            local = directory / folder
+            if not local.is_dir():
+                continue
+            for file in sorted(local.rglob("*")):
+                if not file.is_file():
+                    continue
+                rel = file.relative_to(directory).as_posix()
+                if rel in skip_rel:
+                    continue
+                override_entries.append((file, f"overrides/{rel}"))
+        options = directory / "options.txt"
+        if options.is_file():
+            override_entries.append((options, "overrides/options.txt"))
+
+        temp_index = self.paths.temp / f"mrpack-index-{new_id('')}.json"
+        write_json(temp_index, index)
+        entries: list[tuple[Path, str]] = [(temp_index, MRPACK_INDEX)] + override_entries
+        if task:
+            task.progress(5, stage="export.collect", detail=f"{len(entries)} элементов")
+
+        def on_file(name: str, percent: int) -> None:
+            if task:
+                task.progress(5 + percent * 0.92, stage="export.write", detail=name)
+
+        try:
+            zip_tree(target, directory, entries, on_file=on_file)
+        finally:
+            temp_index.unlink(missing_ok=True)
+        if task:
+            task.progress(100, stage="export.done", detail=target.name)
+        return {
+            "path": self.paths.relative(target),
+            "abs_path": str(target),
+            "size": target.stat().st_size,
+            "filename": target.name,
+            "format": "mrpack",
+            "files": len(files_out),
+            "overrides": len(override_entries),
+        }
+
+    def _modrinth_versions(self, ids: list[str]) -> dict[str, dict]:
+        wanted = [value for value in dict.fromkeys(ids) if value]
+        found: dict[str, dict] = {}
+        for chunk in _chunks(wanted, 50):
+            try:
+                data = self.app.http.get_json(
+                    f"{MODRINTH_API}/versions?ids="
+                    + urllib.parse.quote(json.dumps(chunk), safe="")
+                )
+            except Exception:  # noqa: BLE001
+                continue
+            for version in data or []:
+                if isinstance(version, dict) and version.get("id"):
+                    found[str(version["id"])] = version
+        return found
+
+    def _modrinth_projects(self, ids: list[str]) -> dict[str, dict]:
+        wanted = [value for value in dict.fromkeys(ids) if value]
+        found: dict[str, dict] = {}
+        for chunk in _chunks(wanted, 100):
+            try:
+                data = self.app.http.get_json(
+                    f"{MODRINTH_API}/projects?ids="
+                    + urllib.parse.quote(json.dumps(chunk), safe="")
+                )
+            except Exception:  # noqa: BLE001
+                continue
+            for project in data or []:
+                if isinstance(project, dict) and project.get("id"):
+                    found[str(project["id"])] = project
+        return found
+
+    @staticmethod
+    def _mrpack_env(project: dict | None) -> dict[str, str]:
+        def side(value: Any) -> str:
+            text = str(value or "").strip().lower()
+            return text if text in ("required", "optional", "unsupported") else "required"
+        if not isinstance(project, dict):
+            return {"client": "required", "server": "required"}
+        return {
+            "client": side(project.get("client_side")),
+            "server": side(project.get("server_side")),
         }
 
     # --------------------------------------------------------------- import
@@ -582,13 +790,27 @@ class ArchiveService:
         return count
 
     # --------------------------------------------------- modrinth pack search
-    def modrinth_pack_url(self, reference: str) -> dict:
-        """Находит файл .mrpack по ссылке на страницу Modrinth, слагу или URL файла."""
+    def modrinth_pack_url(self, reference: str, version_id: str | None = None) -> dict:
+        """Находит файл .mrpack по ссылке на страницу Modrinth, слагу или URL файла.
+
+        version_id позволяет установить выбранную версию сборки (id или
+        version_number версии Modrinth), а не только самую свежую.
+        """
         text = str(reference or "").strip()
         if not text:
             raise ArchiveError("Укажите ссылку на сборку Modrinth")
         parsed = urllib.parse.urlsplit(text)
         host = (parsed.hostname or "").lower()
+        if version_id:
+            if parsed.scheme in ("http", "https"):
+                if host not in MODRINTH_HOSTS:
+                    raise ArchiveError("Ссылка должна вести на modrinth.com или файл .mrpack")
+                parts = [part for part in parsed.path.split("/") if part]
+                slug = parts[1] if len(parts) >= 2 and parts[0] == "modpack" else ""
+                if not slug:
+                    raise ArchiveError("Ссылка должна вести на страницу сборки Modrinth")
+                return self._modrinth_pack(slug, str(version_id))
+            return self._modrinth_pack(text, str(version_id))
         if parsed.scheme in ("http", "https"):
             if parsed.path.lower().endswith(".mrpack"):
                 return {"url": text, "filename": Path(parsed.path).name}
@@ -689,6 +911,11 @@ class ArchiveService:
         if task:
             task.progress(100, stage="mods.restore_done", detail=str(len(restored)))
         return restored
+
+
+def _chunks(values: list[str], size: int):
+    for index in range(0, len(values), size):
+        yield values[index:index + size]
 
 
 def read_json_from_zip(zf: zipfile.ZipFile, name: str) -> Any:

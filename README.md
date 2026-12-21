@@ -4,7 +4,7 @@
 все данные — только в `ROOT_DIR`. Работает через официальные CDN или зеркала (Millida,
 BMCLAPI) и HTTP(S)-прокси.
 
-- Версия: **1.4.15** · сборка: **`dist\MLLauncher.exe`**
+- Версия: **2.0.0** · сборка: **`dist\MLLauncher.exe`**
 - Языки: русский (по умолчанию), английский — переключение на лету
 - Репозиторий и релизы: <https://github.com/IMarandici/ml-launcher>
 - Нужен только WebView2 (в Windows 10/11 уже установлен). Если окно не открылось,
@@ -96,13 +96,18 @@ BMCLAPI) и HTTP(S)-прокси.
 ### Моды и сборки
 - Поиск и установка с Modrinth и CurseForge (нужен API-ключ), зависимости ставятся автоматически.
   При открытии вкладки сразу показываются популярные проекты — поиск не обязателен.
+- Фильтры Modrinth: сортировка (релевантность, загрузки, подписки, новые, обновлённые)
+  и категория проекта; без поискового запроса каталог сортируется по загрузкам.
 - Если CurseForge скрывает прямую ссылку файла (`downloadUrl = null`), файл качается
   с прямого CDN (`mediafilez.forgecdn.net`) — сборки с такими модами импортируются.
 - Иконки проектов в списке установленного (пачечная загрузка, кэш `cache\mod_icons.json`).
 - Названия установленных модов и ресурспаков берутся из их метаданных
   (`fabric.mod.json`, `quilt.mod.json`, `mods.toml`, `pack.mcmeta`), а не из имени файла.
 - Карточка мода, ресурспака или шейдера открывает подробности: описание с
-  форматированием, галерея, версии, загрузчики, лицензия и ссылки; оттуда можно установить.
+  форматированием, галерея, лицензия, ссылки и выбор версии Modrinth.
+- В подробностях Modrinth — список версий с фильтром «только совместимые с профилем»,
+  списком изменений (changelog), файлом, размером, датой и зависимостями; установить
+  можно выбранную версию, а не только последнюю.
 - Источник **«Установленные»** показывает уже установленные файлы выбранного типа:
   название, файл, размер, подробности и удаление; поиск работает как фильтр.
   Отдельный список «Установлено в профиле» убран — его заменила эта вкладка.
@@ -111,8 +116,10 @@ BMCLAPI) и HTTP(S)-прокси.
 - Уведомления об установке показывают иконку и название мода, ресурспака, шейдера
   или сборки; у профилей используется их иконка (картинка или эмодзи).
 - **Каталог сборок** на вкладке «Сборки»: поиск модпаков Modrinth и CurseForge и установка
-  в один клик; клик по карточке открывает подробности (описание, версии, загрузчики,
-  лицензия, галерея, ссылки). Modrinth ставится из `.mrpack`, CurseForge — из `manifest.json`
+  в один клик; клик по карточке открывает подробности (описание, загрузчики,
+  лицензия, галерея, ссылки). Для Modrinth работают сортировка, категории, кнопка
+  «Показать ещё» и выбор конкретной версии сборки с changelog и зависимостями.
+  Modrinth ставится из `.mrpack`, CurseForge — из `manifest.json`
   (нужен ключ; автор должен разрешать сторонние загрузки).
 - Описание сборки рендерится как на Modrinth: Markdown/HTML через локальные `marked`
   и `DOMPurify` (скрипты и iframe вырезаются).
@@ -122,7 +129,9 @@ BMCLAPI) и HTTP(S)-прокси.
   iframe разрешён только для YouTube (остальные вырезаются).
 - У профилей есть иконки: сборка передаёт свою иконку при установке, а в настройках
   профиля можно выбрать готовую иконку или сбросить её.
-- Экспорт профиля в `.zip` (опционально `saves`); импорт `.zip`/`.mrpack` файлом.
+- Экспорт профиля в `.zip` (опционально `saves`) или в формат сборок Modrinth `.mrpack`:
+  файлы Modrinth попадают в `files[]` с хешами SHA1/SHA512, ссылками CDN и `env`,
+  остальное (конфиги, `options.txt`, неизвестные моды) — в `overrides/`; импорт `.zip`/`.mrpack` файлом.
 - Импорт стартует сразу как задача с прогрессом (поиск → загрузка → файлы → установка);
   отмена удаляет недособранный профиль.
 
@@ -186,7 +195,7 @@ python scripts\live_check.py C:\Temp\ml-live
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 powershell -ExecutionPolicy Bypass -File .\scripts\release.ps1 `
-    -Version 1.4.6 -Notes "Что нового"
+    -Version 2.0.0 -Notes "Что нового"
 ```
 
 Сборка — onefile exe с иконкой и version-ресурсом; консоль скрывается (`FreeConsole`).
@@ -200,12 +209,15 @@ Release `vX.Y.Z`. **Перед публикацией он всегда спра
 `GET /api/bootstrap|health|running|i18n?lang=` · `GET|POST /api/profiles` ·
 `GET|PUT|DELETE /api/profiles/{id}` · `POST /api/profiles/{id}/install|clone|launch|stop|export` ·
 `GET|DELETE /api/profiles/{id}/mods` · `POST /api/profiles/{id}/mods/install` ·
-`GET /api/profiles/{id}/mods/icons` · `GET /api/mods/search` · `GET /api/versions|loaders|java` ·
+`GET /api/profiles/{id}/mods/icons` · `GET /api/mods/search` (sort, category) ·
+`GET /api/mods/categories?kind=` · `GET /api/mods/{provider}/{id}/versions` ·
+`GET /api/versions|loaders|java` ·
 `GET|POST /api/network/test` · `/api/network/hint` · `GET /api/accounts` ·
 `POST /api/accounts/offline|microsoft` · `POST /api/import`, `/api/import/modrinth` ·
 `GET /api/exports`, `/api/export/download` · `GET /api/tasks/{id}`,
 `POST /api/tasks/{id}/cancel` · `GET /api/update`, `POST /api/update/check|download|apply|discard`.
 
+`POST /api/profiles/{id}/export` принимает `format: "zip" | "mrpack"`.
 Долгие операции возвращают `{ "task": ... }`; прогресс — `GET /api/tasks/{id}`.
 
 ## Ограничения

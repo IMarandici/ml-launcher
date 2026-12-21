@@ -22,10 +22,14 @@ const S = {
   packs: {
     provider: "modrinth",
     query: "",
+    sort: "relevance",
+    category: "",
+    offset: 0,
     hits: [],
     total: 0,
     loading: false,
     map: new Map(),
+    categoryCache: {},
   },
   dismissed: new Set(),
   dockMinimized: false,
@@ -37,6 +41,8 @@ const S = {
     provider: "modrinth",
     kind: "mod",
     query: "",
+    sort: "relevance",
+    category: "",
     hits: [],
     total: 0,
     offset: 0,
@@ -46,6 +52,7 @@ const S = {
     updatesChecked: false,
     updatesLoading: false,
     loading: false,
+    categoryCache: {},
   },
   backupProfileId: null,
 };
@@ -1537,6 +1544,56 @@ const MOD_FOLDER_KIND = {
   shaderpacks: "shader",
 };
 
+const SORT_OPTIONS = [
+  ["relevance", "mods.sort.relevance"],
+  ["downloads", "mods.sort.downloads"],
+  ["follows", "mods.sort.follows"],
+  ["newest", "mods.sort.newest"],
+  ["updated", "mods.sort.updated"],
+];
+
+function sortOptionsHtml(current) {
+  return SORT_OPTIONS.map(([value, key]) =>
+    `<option value="${value}" ${value === current ? "selected" : ""}>${esc(t(key))}</option>`
+  ).join("");
+}
+
+async function loadCategories(kind, store) {
+  if (store[kind]) return store[kind];
+  try {
+    const data = await api(`/api/mods/categories?kind=${encodeURIComponent(kind)}`);
+    store[kind] = Array.isArray(data.categories) ? data.categories : [];
+  } catch (err) {
+    store[kind] = [];
+  }
+  return store[kind];
+}
+
+async function fillCategorySelect(select, kind, selected, store) {
+  if (!select) return;
+  const list = await loadCategories(kind, store);
+  if (!select.isConnected) return;
+  const current = selected || "";
+  select.innerHTML = `<option value="">${esc(t("mods.all_categories"))}</option>` +
+    list.map((item) => `<option value="${esc(item.name)}">${esc(item.name)}</option>`).join("");
+  select.value = list.some((item) => item.name === current) ? current : "";
+}
+
+function syncModFilters() {
+  const isModrinth = S.mods.provider === "modrinth";
+  const sortField = el("modsSortField");
+  const categoryField = el("modsCategoryField");
+  if (sortField) sortField.hidden = !isModrinth;
+  if (categoryField) categoryField.hidden = !isModrinth;
+  if (!isModrinth) return;
+  const select = el("modsCategory");
+  fillCategorySelect(select, S.mods.kind, S.mods.category, S.mods.categoryCache).then(() => {
+    if (select && select.isConnected && select.value !== S.mods.category) {
+      S.mods.category = select.value || "";
+    }
+  });
+}
+
 function currentModsProfile() {
   return (S.profiles || []).find((p) => p.id === S.mods.profileId) || null;
 }
@@ -1592,6 +1649,14 @@ function renderMods(host) {
           <input class="input" id="modsQuery" placeholder="${esc(S.mods.provider === "local" ? t("mods.filter_ph") : t("mods.search_ph"))}" value="${esc(S.mods.query)}">
           <button class="btn btn-primary" id="modsSearchBtn">${svg("search", 16)} ${esc(S.mods.provider === "local" ? t("mods.filter_btn") : t("mods.search_btn"))}</button>
         </div>
+        <div class="field" id="modsSortField" style="margin:0;min-width:150px" ${S.mods.provider === "modrinth" ? "" : "hidden"}>
+          <label>${esc(t("mods.sort"))}</label>
+          <select class="select" id="modsSort">${sortOptionsHtml(S.mods.sort)}</select>
+        </div>
+        <div class="field" id="modsCategoryField" style="margin:0;min-width:160px" ${S.mods.provider === "modrinth" ? "" : "hidden"}>
+          <label>${esc(t("mods.category"))}</label>
+          <select class="select" id="modsCategory"><option value="">${esc(t("mods.all_categories"))}</option></select>
+        </div>
         <button class="btn btn-icon" id="modsReload" title="${esc(t("common.refresh"))}">${svg("refresh", 16)}</button>
       </div>
       <div id="cfKeyHint" class="hint" style="margin-bottom:12px" ${S.mods.provider === "curseforge" && !S.boot.config.curseforge_api_key_set ? "" : "hidden"}>${esc(t("mods.cf_key_hint"))} <button class="link-btn" id="goSettings">${esc(t("nav.settings"))}</button></div>
@@ -1613,8 +1678,10 @@ function renderMods(host) {
       const hint = el("cfKeyHint");
       if (hint) hint.hidden = !(S.mods.provider === "curseforge" && !S.boot.config.curseforge_api_key_set);
       updateModsToolbar();
+      syncModFilters();
       S.mods.hits = [];
       S.mods.total = 0;
+      S.mods.offset = 0;
       if (S.mods.provider === "local") {
         paintModResults();
         // Список мог устареть, пока открыт каталог: после установки файла
@@ -1635,9 +1702,23 @@ function renderMods(host) {
       qsa("button", el("kindSeg")).forEach((b) => b.classList.toggle("active", b === btn));
       S.mods.hits = [];
       S.mods.total = 0;
+      S.mods.offset = 0;
+      S.mods.category = "";
+      if (el("modsCategory")) el("modsCategory").value = "";
       if (S.mods.provider === "local") paintModResults();
-      else doSearch(true);
+      else {
+        syncModFilters();
+        doSearch(true);
+      }
     });
+  });
+  el("modsSort")?.addEventListener("change", (event) => {
+    S.mods.sort = event.target.value;
+    if (S.mods.provider === "modrinth") doSearch(true);
+  });
+  el("modsCategory")?.addEventListener("change", (event) => {
+    S.mods.category = event.target.value;
+    if (S.mods.provider === "modrinth") doSearch(true);
   });
   el("modsProfile")?.addEventListener("change", (event) => {
     S.mods.profileId = event.target.value;
@@ -1657,6 +1738,7 @@ function renderMods(host) {
     if (S.mods.query) doSearch(true);
   });
   el("goSettings")?.addEventListener("click", () => navigate("settings"));
+  syncModFilters();
 
   bindModActions(host);
   if (S.mods.profileId) {
@@ -1797,6 +1879,8 @@ async function doSearch(reset = true) {
       loader: profile.loader || "vanilla",
       offset: String(S.mods.offset),
       limit: "24",
+      sort: S.mods.sort,
+      category: S.mods.category,
     });
     const data = await api(`/api/mods/search?${params.toString()}`);
     S.mods.hits = reset ? data.hits : S.mods.hits.concat(data.hits);
@@ -1847,7 +1931,10 @@ function bindModActions(root) {
       downloads: 0,
       categories: [],
       description: "",
-    }, MOD_FOLDER_KIND[item.folder] || "mod", { canInstall: false });
+    }, MOD_FOLDER_KIND[item.folder] || "mod", {
+      canInstall: false,
+      installedVersionId: item.version_id || "",
+    });
   };
   qsa("[data-open-local]", root).forEach((card) => {
     card.addEventListener("click", (event) => {
@@ -1976,16 +2063,18 @@ function bindRemoveMods(root, profileId) {
   });
 }
 
-async function installMod(projectId, name, provider = S.mods.provider, kind = S.mods.kind, icon = "") {
+async function installMod(projectId, name, provider = S.mods.provider, kind = S.mods.kind, icon = "", versionId = "") {
   const profile = currentModsProfile();
   if (!profile) {
     toast("error", t("error.no_profile"), t("mods.select_profile"));
     return false;
   }
   try {
+    const payload = { provider, project_id: projectId, kind };
+    if (versionId) payload.version_id = versionId;
     const data = await api(`/api/profiles/${profile.id}/mods/install`, {
       method: "POST",
-      body: { provider, project_id: projectId, kind },
+      body: payload,
     });
     trackTask({ ...data.task, clientName: name, clientIcon: icon });
     const startedKey = kind === "resourcepack"
@@ -3825,6 +3914,14 @@ function renderBackups(host) {
           <input class="input" id="packQuery" placeholder="${esc(t("backups.catalog_ph"))}" value="${esc(S.packs.query)}">
           <button class="btn btn-primary" id="packSearchBtn">${svg("search", 16)} ${esc(t("mods.search_btn"))}</button>
         </div>
+        <div class="field" id="packSortField" style="margin:0;min-width:150px" ${S.packs.provider === "modrinth" ? "" : "hidden"}>
+          <label>${esc(t("mods.sort"))}</label>
+          <select class="select" id="packSort">${sortOptionsHtml(S.packs.sort)}</select>
+        </div>
+        <div class="field" id="packCategoryField" style="margin:0;min-width:160px" ${S.packs.provider === "modrinth" ? "" : "hidden"}>
+          <label>${esc(t("mods.category"))}</label>
+          <select class="select" id="packCategory"><option value="">${esc(t("mods.all_categories"))}</option></select>
+        </div>
         <input type="file" id="importFile" accept=".zip,.mrpack" class="hidden">
         <button class="btn" id="doImportBtn">${svg("upload", 16)} ${esc(t("backups.import_file"))}</button>
       </div>
@@ -3850,22 +3947,25 @@ function renderBackups(host) {
           </select>
           <label class="check"><input type="checkbox" id="exportSaves"> ${esc(t("backups.include_saves"))}</label>
           <button class="btn btn-sm btn-primary" id="doExportBtn">${svg("archive", 14)} ${esc(t("backups.export_btn"))}</button>
+          <button class="btn btn-sm" id="doExportMrpackBtn" title="Modrinth .mrpack">${svg("download", 14)} ${esc(t("backups.export_mrpack_btn"))}</button>
         </div>` : `<p class="hint">${esc(t("profiles.empty"))}</p>`}
       <div id="exportsBox"><p class="muted" style="font-size:12.5px">${esc(t("common.loading"))}</p></div>
     </div>`;
 
-  el("doExportBtn")?.addEventListener("click", async () => {
+  const startExport = async (format) => {
     const profileId = el("exportProfile")?.value || S.backupProfileId;
     if (!profileId) return;
     try {
       const data = await api(`/api/profiles/${profileId}/export`, {
         method: "POST",
-        body: { include_saves: !!el("exportSaves")?.checked },
+        body: { include_saves: !!el("exportSaves")?.checked, format },
       });
       trackTask(data.task);
-      toast("success", t("backups.export_started"));
+      toast("success", t(format === "mrpack" ? "backups.export_mrpack_started" : "backups.export_started"));
     } catch (err) { toast("error", t("common.error"), err.message); }
-  });
+  };
+  el("doExportBtn")?.addEventListener("click", () => startExport("zip"));
+  el("doExportMrpackBtn")?.addEventListener("click", () => startExport("mrpack"));
 
   el("doImportBtn")?.addEventListener("click", () => el("importFile")?.click());
   el("importFile")?.addEventListener("change", async (event) => {
@@ -3907,6 +4007,14 @@ function renderBackups(host) {
     if (event.key === "Enter") searchPacks();
   });
   el("packGoSettings")?.addEventListener("click", () => navigate("settings"));
+  el("packSort")?.addEventListener("change", (event) => {
+    S.packs.sort = event.target.value;
+    if (S.packs.provider === "modrinth") searchPacks(true);
+  });
+  el("packCategory")?.addEventListener("change", (event) => {
+    S.packs.category = event.target.value;
+    if (S.packs.provider === "modrinth") searchPacks(true);
+  });
   qsa("[data-pack-provider]", host).forEach((btn) => {
     btn.addEventListener("click", () => {
       if (S.packs.provider === btn.dataset.packProvider) return;
@@ -3915,12 +4023,33 @@ function renderBackups(host) {
       const hint = el("packCfHint");
       if (hint) hint.hidden = !(S.packs.provider === "curseforge" && !S.boot.config.curseforge_api_key_set);
       S.packs.hits = [];
-      searchPacks();
+      S.packs.total = 0;
+      S.packs.offset = 0;
+      S.packs.category = "";
+      if (el("packCategory")) el("packCategory").value = "";
+      syncPackFilters();
+      searchPacks(true);
     });
   });
   paintPackResults();
   loadExports();
+  syncPackFilters();
   if (!S.packs.hits.length && !S.packs.loading) searchPacks();
+}
+
+function syncPackFilters() {
+  const isModrinth = S.packs.provider === "modrinth";
+  const sortField = el("packSortField");
+  const categoryField = el("packCategoryField");
+  if (sortField) sortField.hidden = !isModrinth;
+  if (categoryField) categoryField.hidden = !isModrinth;
+  if (!isModrinth) return;
+  const select = el("packCategory");
+  fillCategorySelect(select, "modpack", S.packs.category, S.packs.categoryCache).then(() => {
+    if (select && select.isConnected && select.value !== S.packs.category) {
+      S.packs.category = select.value || "";
+    }
+  });
 }
 
 function renderPackResults() {
@@ -3951,7 +4080,8 @@ function renderPackResults() {
             data-slug="${esc(item.slug || "")}">${svg("download", 14)} ${esc(t("backups.install_pack"))}</button>
         </div>
       </div>
-    </div>`).join("")}</div>`;
+    </div>`).join("")}</div>
+    ${S.packs.hits.length < S.packs.total ? `<div style="text-align:center;margin-top:14px"><button class="btn" id="packsMore">${esc(t("mods.more"))}</button></div>` : ""}`;
 }
 
 function paintPackResults() {
@@ -3969,16 +4099,22 @@ function paintPackResults() {
       if (item) openPackDetails(item);
     });
   });
+  el("packsMore")?.addEventListener("click", () => searchPacks(false));
 }
 
-async function searchPacks() {
+async function searchPacks(reset = true) {
   const input = el("packQuery");
   if (input) S.packs.query = input.value.trim();
   if (S.packs.provider === "curseforge" && !S.boot.config.curseforge_api_key_set) {
     // Без ключа запрос всё равно вернёт 403 — достаточно подсказки в карточке.
     S.packs.hits = [];
+    S.packs.total = 0;
     paintPackResults();
     return;
+  }
+  if (reset) {
+    S.packs.offset = 0;
+    S.packs.hits = [];
   }
   S.packs.loading = true;
   paintPackResults();
@@ -3988,12 +4124,16 @@ async function searchPacks() {
       kind: "modpack",
       q: S.packs.query,
       limit: "20",
+      offset: String(S.packs.offset),
+      sort: S.packs.sort,
+      category: S.packs.category,
     });
     const data = await api(`/api/mods/search?${params.toString()}`);
-    S.packs.hits = data.hits || [];
-    S.packs.total = data.total || 0;
+    S.packs.hits = reset ? (data.hits || []) : S.packs.hits.concat(data.hits || []);
+    S.packs.total = data.total || S.packs.hits.length;
+    S.packs.offset = S.packs.hits.length;
   } catch (err) {
-    S.packs.hits = [];
+    if (reset) S.packs.hits = [];
     toast("error", t("common.error"), err.message);
   } finally {
     S.packs.loading = false;
@@ -4009,9 +4149,11 @@ async function installPack(btn) {
     const provider = btn.dataset.packProvider;
     let data;
     if (provider === "modrinth") {
+      const body = { url: btn.dataset.slug || btn.dataset.installPack };
+      if (btn.dataset.versionId) body.version_id = btn.dataset.versionId;
       data = await api("/api/import/modrinth", {
         method: "POST",
-        body: { url: btn.dataset.slug || btn.dataset.installPack },
+        body,
       });
     } else {
       data = await api("/api/import/curseforge", {
@@ -4040,6 +4182,23 @@ function openPackDetails(item) {
   return openProjectDetails(item, "modpack");
 }
 
+function versionTypeLabel(type) {
+  const key = `mods.version_type.${type || "release"}`;
+  const label = t(key);
+  return label === key ? String(type || "") : label;
+}
+
+function versionOptionLabel(version, installedId) {
+  const parts = [version.version_number || version.name || version.id];
+  const type = versionTypeLabel(version.version_type);
+  if (type) parts.push(type);
+  const gameVersions = (version.game_versions || []).slice(0, 2).join(", ");
+  if (gameVersions) parts.push(gameVersions);
+  if ((version.loaders || []).length) parts.push(version.loaders.join("/"));
+  if (installedId && version.id === installedId) parts.push(t("mods.installed_version"));
+  return parts.join(" · ");
+}
+
 async function openProjectDetails(item, kind = "modpack", options = {}) {
   const isPack = kind === "modpack" || kind === "pack";
   const canInstall = options.canInstall !== false;
@@ -4047,6 +4206,7 @@ async function openProjectDetails(item, kind = "modpack", options = {}) {
   const projectId = item.id;
   const title = item.name || projectId || t("backups.catalog");
   const installLabel = isPack ? t("backups.install_pack") : t("mods.install");
+  const installedVersionId = options.installedVersionId || "";
   const root = openModal({
     title,
     wide: true,
@@ -4063,6 +4223,7 @@ async function openProjectDetails(item, kind = "modpack", options = {}) {
         </div>
       </div>
       <p class="hint" id="packDetailSummary">${esc(item.description || "")}</p>
+      <div id="packVersions" class="pack-versions" hidden></div>
       <div id="packDetailBody" class="pack-detail-body"><span class="spin"></span> ${esc(t("common.loading"))}</div>`,
     footer: `
       <button class="btn" data-modal-close>${esc(t("common.close"))}</button>
@@ -4072,14 +4233,138 @@ async function openProjectDetails(item, kind = "modpack", options = {}) {
         data-pack-name="${esc(item.name || "")}"
         data-pack-icon="${esc(item.icon || "")}"
         data-file-id="${esc(item.file_id || "")}"
-        data-slug="${esc(item.slug || "")}">${svg("download", 16)} ${esc(installLabel)}</button>` : ""}`,
+        data-slug="${esc(item.slug || "")}"
+        data-version-id="">${svg("download", 16)} ${esc(installLabel)}</button>` : ""}`,
   });
-  root.querySelector("[data-detail-install]")?.addEventListener("click", async (event) => {
+
+  const installBtn = root.querySelector("[data-detail-install]");
+  let selectedVersionId = "";
+  let versionsRequest = 0;
+  let versionsData = null;
+  const profile = !isPack ? currentModsProfile() : null;
+  const hasContext = !!profile;
+  const contextMc = profile && profile.mc_version ? profile.mc_version : "";
+  const contextLoader = profile && profile.loader ? profile.loader : "vanilla";
+  let compatibleOnly = hasContext;
+
+  function paintVersionInfo() {
+    const host = el("packVersionInfo");
+    if (!host || !versionsData) return;
+    const version = (versionsData.versions || []).find((entry) => entry.id === selectedVersionId);
+    if (!version) { host.innerHTML = ""; return; }
+    const titles = versionsData.dependency_titles || {};
+    const deps = version.dependencies || [];
+    const depHtml = deps.length
+      ? `<div class="pack-version-deps"><span class="muted">${esc(t("mods.dependencies"))}:</span> ${deps.map((dep) => {
+        const titleText = titles[dep.project_id] || dep.project_id;
+        const kindKey = dep.dependency_type === "optional" ? "mods.dep_optional"
+          : dep.dependency_type === "incompatible" ? "mods.dep_incompatible" : "mods.dep_required";
+        const tone = dep.dependency_type === "optional" ? "amber"
+          : dep.dependency_type === "incompatible" ? "red" : "";
+        return `<span class="badge ${tone}" title="${esc(dep.project_id)}">${esc(titleText)} · ${esc(t(kindKey))}</span>`;
+      }).join(" ")}</div>`
+      : "";
+    const meta = [
+      version.filename,
+      version.file_size ? fmtSize(version.file_size) : "",
+      version.date_published ? fmtDate(version.date_published) : "",
+      version.version_type ? versionTypeLabel(version.version_type) : "",
+    ].filter(Boolean).map((value) => esc(value)).join(" · ");
+    const installedBadge = installedVersionId && version.id === installedVersionId
+      ? ` <span class="badge">${esc(t("mods.installed_version"))}</span>` : "";
+    host.innerHTML = `
+      <div class="pack-version-meta tiny muted">${meta}${installedBadge}</div>
+      ${depHtml}
+      <div class="pack-description pack-version-changelog">${version.changelog ? renderDescription(version.changelog) : `<p class="hint">${esc(t("mods.no_changelog"))}</p>`}</div>`;
+    wirePackImages(host);
+  }
+
+  function renderVersions() {
+    const box = el("packVersions");
+    if (!box || !versionsData) return;
+    const versions = versionsData.versions || [];
+    if (!versions.length) {
+      box.hidden = false;
+      const canShowAll = hasContext && compatibleOnly;
+      box.innerHTML = `<div class="pack-versions-head">
+          <span class="badge amber">${esc(t("mods.no_compatible_versions"))}</span>
+          ${canShowAll ? `<button type="button" class="btn btn-sm" data-versions-all>${esc(t("mods.show_all_versions"))}</button>` : ""}
+        </div>`;
+      qs("[data-versions-all]", box)?.addEventListener("click", () => {
+        compatibleOnly = false;
+        loadVersions();
+      });
+      selectedVersionId = "";
+      if (installBtn) {
+        installBtn.dataset.versionId = "";
+        if (canInstall) installBtn.disabled = true;
+      }
+      return;
+    }
+    const current = versions.find((entry) => entry.id === selectedVersionId) || versions[0];
+    selectedVersionId = current.id;
+    if (installBtn) {
+      installBtn.dataset.versionId = selectedVersionId;
+      if (canInstall) installBtn.disabled = false;
+    }
+    const shown = versions.length;
+    const total = Math.max(Number(versionsData.total || shown), shown);
+    box.hidden = false;
+    box.innerHTML = `
+      <div class="pack-versions-head">
+        <label class="pack-versions-label" for="packVersionSelect">${esc(t("mods.version"))}</label>
+        <select class="select" id="packVersionSelect">${versions.map((version) =>
+          `<option value="${esc(version.id)}" ${version.id === selectedVersionId ? "selected" : ""}>${esc(versionOptionLabel(version, installedVersionId))}</option>`
+        ).join("")}</select>
+        ${hasContext ? `<label class="check"><input type="checkbox" id="versionsCompatible" ${compatibleOnly ? "checked" : ""}> ${esc(t("mods.compatible_only"))}</label>` : ""}
+      </div>
+      <div id="packVersionInfo" class="pack-version-info"></div>
+      ${total > shown ? `<p class="hint" style="margin:6px 0 0">${esc(t("mods.versions_shown", { shown, total }))}</p>` : ""}`;
+    qs("#packVersionSelect", box)?.addEventListener("change", (event) => {
+      selectedVersionId = event.target.value;
+      if (installBtn) installBtn.dataset.versionId = selectedVersionId;
+      paintVersionInfo();
+    });
+    qs("#versionsCompatible", box)?.addEventListener("change", (event) => {
+      compatibleOnly = event.target.checked;
+      selectedVersionId = "";
+      loadVersions();
+    });
+    paintVersionInfo();
+  }
+
+  async function loadVersions() {
+    const box = el("packVersions");
+    if (!box) return;
+    const request = ++versionsRequest;
+    if (installBtn && canInstall) installBtn.disabled = true;
+    box.hidden = false;
+    box.innerHTML = `<div class="pack-versions-head"><span class="spin"></span> ${esc(t("mods.versions_loading"))}</div>`;
+    const params = new URLSearchParams({ kind: kind === "pack" ? "modpack" : kind, limit: "40" });
+    if (compatibleOnly && hasContext) {
+      params.set("mc", contextMc);
+      params.set("loader", contextLoader);
+      params.set("compatible", "1");
+    }
+    try {
+      const data = await api(`/api/mods/modrinth/${encodeURIComponent(projectId)}/versions?${params.toString()}`);
+      if (request !== versionsRequest || !box.isConnected) return;
+      versionsData = data;
+      selectedVersionId = "";
+      renderVersions();
+    } catch (err) {
+      if (request !== versionsRequest || !box.isConnected) return;
+      box.hidden = true;
+      if (installBtn && canInstall) installBtn.disabled = false;
+    }
+  }
+
+  installBtn?.addEventListener("click", async (event) => {
     const btn = event.currentTarget;
     if (!isPack) btn.disabled = true;
     const ok = isPack
       ? await installPack(btn)
-      : await installMod(projectId, title, provider, kind, item.icon || "");
+      : await installMod(projectId, title, provider, kind, item.icon || "", selectedVersionId || "");
     if (ok) closeModal();
     else if (!isPack) btn.disabled = false;
   });
@@ -4093,6 +4378,7 @@ async function openProjectDetails(item, kind = "modpack", options = {}) {
     const box = el("packDetailBody");
     if (box) box.innerHTML = `<span class="badge red">${esc(err.message)}</span>`;
   }
+  if (provider === "modrinth") loadVersions();
 }
 
 function updateDetailHeader(pack, provider) {

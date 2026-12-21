@@ -1,6 +1,8 @@
+import hashlib
 import json
 import tempfile
 import unittest
+import urllib.parse
 import zipfile
 from pathlib import Path
 
@@ -288,6 +290,156 @@ class ArchiveTest(unittest.TestCase):
         }
         with self.assertRaises(ArchiveError):
             self.app.archive.modrinth_pack_url("sodium")
+
+
+class MrpackExportTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.app = App(self.root)
+        self.addCleanup(self.tmp.cleanup)
+        self.profile = self.app.profiles.create({
+            "name": "Test Pack",
+            "mc_version": "1.20.1",
+            "loader": "fabric",
+            "loader_version": "0.15.0",
+        })
+        directory = self.app.paths.profile_dir(self.profile["id"])
+        sodium = b"sodium-bytes"
+        manual = b"manual-mod"
+        (directory / "mods").mkdir(parents=True, exist_ok=True)
+        (directory / "mods" / "sodium.jar").write_bytes(sodium)
+        (directory / "mods" / "manual.jar").write_bytes(manual)
+        (directory / "config").mkdir(exist_ok=True)
+        (directory / "config" / "sodium.txt").write_text("config", "utf-8")
+        (directory / "resourcepacks").mkdir(exist_ok=True)
+        (directory / "resourcepacks" / "pack.zip").write_bytes(b"rp")
+        (directory / "saves" / "world").mkdir(parents=True)
+        (directory / "saves" / "world" / "level.dat").write_bytes(b"level")
+        (directory / "options.txt").write_text("fov:0.5\n", "utf-8")
+        folder = self.profile.get("dir") or self.profile["id"]
+        sha1 = hashlib.sha1(sodium).hexdigest()
+        sha512 = hashlib.sha512(sodium).hexdigest()
+        self.sha1 = sha1
+        self.sha512 = sha512
+        self.sodium_url = "https://cdn.modrinth.com/data/sodium/versions/v1/sodium.jar"
+        self.app.profiles.save({
+            **self.app.profiles.get(self.profile["id"]),
+            "mods": [
+                {
+                    "provider": "modrinth", "project_id": "sodium", "version_id": "v1",
+                    "name": "Sodium",
+                    "file": f"profiles/{folder}/mods/sodium.jar",
+                    "folder": "mods", "kind": "mod", "sha1": sha1,
+                },
+                {
+                    "provider": "curseforge", "project_id": "42", "version_id": "7",
+                    "name": "Manual", "file": f"profiles/{folder}/mods/manual.jar",
+                    "folder": "mods", "kind": "mod",
+                },
+            ],
+        })
+        sodium_url = self.sodium_url
+        sodium_bytes = sodium
+
+        class ExportHttp:
+            def __init__(self):
+                self.urls = []
+
+            @staticmethod
+            def get_json(url, headers=None, timeout=None):
+                if "/versions?ids=" in url:
+                    ids = json.loads(urllib.parse.unquote(url.split("ids=", 1)[1]))
+                    if "v1" in ids:
+                        return [{
+                            "id": "v1", "project_id": "sodium",
+                            "files": [{
+                                "filename": "sodium.jar", "primary": True,
+                                "url": sodium_url, "size": len(sodium_bytes),
+                                "hashes": {"sha1": sha1, "sha512": sha512},
+                            }],
+                        }]
+                    return []
+                if "/projects?ids=" in url:
+                    return [{
+                        "id": "sodium", "title": "Sodium",
+                        "client_side": "required", "server_side": "unsupported",
+                    }]
+                raise AssertionError(f"неожиданный URL: {url}")
+
+            def download(self, url, dest, **kwargs):
+                self.urls.append(url)
+                target = Path(dest)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(sodium_bytes if "sodium" in url else b"x")
+                return target
+
+        self.app.http = ExportHttp()
+
+    def test_export_mrpack_index_and_overrides(self):
+        result = self.app.archive.export_mrpack(self.profile["id"])
+        self.assertEqual(result["format"], "mrpack")
+        self.assertTrue(result["filename"].endswith(".mrpack"))
+        archive = self.root / result["path"]
+        self.assertEqual(archive.parent, self.app.paths.exports)
+        with zipfile.ZipFile(archive) as zf:
+            names = sorted(zf.namelist())
+            index = json.loads(zf.read("modrinth.index.json"))
+        self.assertEqual(index["formatVersion"], 1)
+        self.assertEqual(index["game"], "minecraft")
+        self.assertEqual(index["name"], "Test Pack")
+        self.assertTrue(index["versionId"])
+        self.assertEqual(index["dependencies"], {
+            "minecraft": "1.20.1", "fabric-loader": "0.15.0",
+        })
+        self.assertEqual(len(index["files"]), 1)
+        entry = index["files"][0]
+        self.assertEqual(entry["path"], "mods/sodium.jar")
+        self.assertEqual(entry["hashes"], {"sha1": self.sha1, "sha512": self.sha512})
+        self.assertEqual(entry["downloads"], [self.sodium_url])
+        self.assertEqual(entry["env"], {"client": "required", "server": "unsupported"})
+        self.assertEqual(entry["fileSize"], len(b"sodium-bytes"))
+        self.assertIn("overrides/config/sodium.txt", names)
+        self.assertIn("overrides/mods/manual.jar", names)
+        self.assertIn("overrides/options.txt", names)
+        self.assertIn("overrides/resourcepacks/pack.zip", names)
+        self.assertNotIn("overrides/mods/sodium.jar", names)
+        self.assertFalse(any(name.startswith("overrides/saves/") for name in names))
+
+    def test_export_mrpack_includes_saves_on_request(self):
+        result = self.app.archive.export_mrpack(self.profile["id"], include_saves=True)
+        with zipfile.ZipFile(self.root / result["path"]) as zf:
+            names = zf.namelist()
+        self.assertIn("overrides/saves/world/level.dat", names)
+
+    def test_export_mrpack_custom_filename_stays_in_exports(self):
+        result = self.app.archive.export_mrpack(self.profile["id"], filename="../../outside.zip")
+        archive = Path(result["abs_path"])
+        self.assertEqual(archive.parent, self.app.paths.exports)
+        self.assertTrue(archive.name.endswith(".mrpack"))
+
+    def test_export_mrpack_modified_file_goes_to_overrides(self):
+        directory = self.app.paths.profile_dir(self.profile["id"])
+        (directory / "mods" / "sodium.jar").write_bytes(b"modified")
+        result = self.app.archive.export_mrpack(self.profile["id"])
+        with zipfile.ZipFile(self.root / result["path"]) as zf:
+            index = json.loads(zf.read("modrinth.index.json"))
+            names = zf.namelist()
+        self.assertEqual(index["files"], [])
+        self.assertIn("overrides/mods/sodium.jar", names)
+
+    def test_export_mrpack_imports_back_as_mrpack(self):
+        result = self.app.archive.export_mrpack(self.profile["id"])
+        imported = self.app.archive.import_mrpack(self.root / result["path"])
+        profile = imported["profile"]
+        self.assertEqual(imported["format"], "mrpack")
+        self.assertEqual(profile["mc_version"], "1.20.1")
+        self.assertEqual(profile["loader"], "fabric")
+        self.assertEqual(profile["loader_version"], "0.15.0")
+        directory = self.app.paths.profile_dir(profile["id"])
+        self.assertTrue((directory / "mods" / "sodium.jar").is_file())
+        self.assertTrue((directory / "mods" / "manual.jar").is_file())
+        self.assertTrue((directory / "config" / "sodium.txt").is_file())
 
 
 class CurseForgePackTest(unittest.TestCase):

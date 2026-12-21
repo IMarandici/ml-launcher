@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import tomllib
 import urllib.parse
 import zipfile
@@ -54,6 +55,14 @@ FOLDERS = {
     "resourcepack": "resourcepacks",
     "shader": "shaderpacks",
 }
+# Индексы сортировки поиска Modrinth (параметр index в /v2/search).
+MODRINTH_SORTS = ("relevance", "downloads", "follows", "newest", "updated")
+MODRINTH_PROJECT_TYPES = {
+    "mod": "mod",
+    "resourcepack": "resourcepack",
+    "shader": "shader",
+    "modpack": "modpack",
+}
 
 
 class ModError(RuntimeError):
@@ -63,6 +72,23 @@ class ModError(RuntimeError):
 def normalize_type(kind: str) -> str:
     kind = str(kind or "mod").lower()
     return kind if kind in FOLDERS else "mod"
+
+
+def project_type(kind: str) -> str:
+    """Тип проекта в терминах Modrinth (mod, resourcepack, shader, modpack)."""
+    return MODRINTH_PROJECT_TYPES.get(str(kind or "mod").lower(), "mod")
+
+
+def version_compatible(version: dict, kind: str, mc: str, loader: str) -> bool:
+    """Подходит ли версия проекта под версию Minecraft и загрузчик профиля."""
+    game_versions = version.get("game_versions") or []
+    if mc and mc not in game_versions:
+        return False
+    if project_type(kind) in ("mod", "modpack") and loader not in ("", "vanilla"):
+        loaders = [str(item).lower() for item in version.get("loaders") or []]
+        if loader.lower() not in loaders:
+            return False
+    return True
 
 
 FORMAT_CODE = re.compile(r"§[0-9A-FK-ORa-fk-or]")
@@ -116,30 +142,45 @@ class ModService:
         loader: str = "vanilla",
         offset: int = 0,
         limit: int = 20,
+        sort: str = "relevance",
+        category: str = "",
     ) -> dict[str, Any]:
         provider = (provider or "modrinth").lower()
         kind = str(kind or "mod").lower()
         if kind != "modpack":
             kind = normalize_type(kind)
         if provider == "modrinth":
-            return self._search_modrinth(query, kind, mc, loader, offset, limit)
+            return self._search_modrinth(
+                query, kind, mc, loader, offset, limit, sort=sort, category=category
+            )
         if provider == "curseforge":
             return self._search_curseforge(query, kind, mc, loader, offset, limit)
         raise ModError(f"Неизвестный источник: {provider}")
 
     def _search_modrinth(
-        self, query: str, kind: str, mc: str, loader: str, offset: int, limit: int
+        self, query: str, kind: str, mc: str, loader: str, offset: int, limit: int,
+        *, sort: str = "relevance", category: str = "",
     ) -> dict[str, Any]:
         facets = [[f"project_type:{kind}"]]
         if mc:
             facets.append([f"versions:{mc}"])
         if kind in ("mod", "modpack") and loader not in ("", "vanilla"):
             facets.append([f"categories:{loader}"])
+        category = str(category or "").strip().lower()
+        if category:
+            facets.append([f"categories:{category}"])
+        index = str(sort or "relevance").strip().lower()
+        if index not in MODRINTH_SORTS:
+            index = "relevance"
+        # Пустой запрос с «релевантностью» лучше показывать по популярности:
+        # так каталог сразу открывается списком самых скачиваемых проектов.
+        if not str(query or "").strip() and index == "relevance":
+            index = "downloads"
         params = {
             "query": query or "",
             "limit": str(max(1, min(limit, 50))),
             "offset": str(max(0, offset)),
-            "index": "relevance",
+            "index": index,
             "facets": json.dumps(facets),
         }
         url = f"{MODRINTH_API}/search?" + urllib.parse.urlencode(params)
@@ -160,6 +201,154 @@ class ModService:
                 "versions": (item.get("versions") or [])[:8],
             })
         return {"provider": "modrinth", "total": data.get("total_hits", len(hits)), "hits": hits}
+
+    def categories(self, kind: str = "mod") -> list[dict[str, Any]]:
+        """Список категорий Modrinth для типа проекта (для фильтра поиска)."""
+        kind = project_type(kind)
+        cache = getattr(self, "_category_cache", None)
+        if cache is None:
+            cache = self._category_cache = {}
+        now = time.time()
+        cached = cache.get(kind)
+        if cached and now - cached[0] < 3600:
+            return cached[1]
+        try:
+            data = self.app.http.get_json(f"{MODRINTH_API}/tag/category")
+        except Exception:  # noqa: BLE001
+            return cached[1] if cached else []
+        result = []
+        for item in data or []:
+            if not isinstance(item, dict):
+                continue
+            if str(item.get("project_type") or "") != kind:
+                continue
+            name = str(item.get("name") or "").strip()
+            if not name:
+                continue
+            result.append({
+                "name": name,
+                "header": str(item.get("header") or ""),
+                "icon": str(item.get("icon") or ""),
+            })
+        result.sort(key=lambda entry: (entry["header"], entry["name"]))
+        cache[kind] = (now, result)
+        return result
+
+    def project_versions(
+        self,
+        provider: str,
+        project_id: str,
+        *,
+        kind: str = "mod",
+        mc: str = "",
+        loader: str = "vanilla",
+        compatible: bool = False,
+        limit: int = 40,
+    ) -> dict[str, Any]:
+        """Версии проекта Modrinth: выбор версии, changelog и зависимости.
+
+        compatible=True оставляет только версии, подходящие под mc/loader
+        (если они заданы). Список отсортирован от новых к старым, как его
+        отдаёт API.
+        """
+        provider = (provider or "modrinth").lower()
+        project_id = str(project_id or "").strip()
+        if not project_id:
+            raise ModError("Не указан проект")
+        if provider != "modrinth":
+            return {
+                "provider": provider,
+                "project_id": project_id,
+                "versions": [],
+                "total": 0,
+                "compatible_total": 0,
+                "dependency_titles": {},
+                "supported": False,
+            }
+        kind = str(kind or "mod").lower()
+        if kind != "modpack":
+            kind = normalize_type(kind)
+        mc = str(mc or "").strip()
+        loader = str(loader or "vanilla").strip().lower()
+        has_context = bool(mc) or (
+            project_type(kind) in ("mod", "modpack") and loader not in ("", "vanilla")
+        )
+        raw = self.app.http.get_json(
+            f"{MODRINTH_API}/project/{urllib.parse.quote(project_id, safe='')}/version"
+        )
+        if not isinstance(raw, list):
+            raise ModError("Modrinth вернул некорректные данные версий")
+        items: list[dict[str, Any]] = []
+        compatible_total = 0
+        for version in raw:
+            if not isinstance(version, dict) or not version.get("id"):
+                continue
+            fits = version_compatible(version, kind, mc, loader)
+            if fits:
+                compatible_total += 1
+            if compatible and has_context and not fits:
+                continue
+            items.append(self._map_version(version, fits))
+        total = len(items)
+        shown = items[: max(1, min(int(limit or 40), 100))]
+        titles: dict[str, str] = {}
+        dep_ids: list[str] = []
+        for version in shown:
+            for dep in version.get("dependencies") or []:
+                dep_id = str(dep.get("project_id") or "")
+                if dep_id and dep_id not in dep_ids:
+                    dep_ids.append(dep_id)
+        for chunk in _chunks(dep_ids, 100):
+            try:
+                projects = self.app.http.get_json(
+                    f"{MODRINTH_API}/projects?ids="
+                    + urllib.parse.quote(json.dumps(chunk), safe="")
+                )
+            except Exception:  # noqa: BLE001
+                break
+            for project in projects or []:
+                if isinstance(project, dict) and project.get("id"):
+                    titles[str(project["id"])] = str(project.get("title") or project["id"])
+        return {
+            "provider": "modrinth",
+            "project_id": project_id,
+            "versions": shown,
+            "total": total,
+            "compatible_total": compatible_total,
+            "has_context": has_context,
+            "dependency_titles": titles,
+            "supported": True,
+        }
+
+    @staticmethod
+    def _map_version(version: dict, fits: bool) -> dict[str, Any]:
+        files = [item for item in version.get("files") or [] if isinstance(item, dict)]
+        primary = next((item for item in files if item.get("primary")), files[0] if files else {})
+        dependencies = []
+        for dep in version.get("dependencies") or []:
+            if not isinstance(dep, dict) or not dep.get("project_id"):
+                continue
+            dependencies.append({
+                "project_id": str(dep.get("project_id")),
+                "version_id": dep.get("version_id"),
+                "dependency_type": str(dep.get("dependency_type") or "required"),
+            })
+        return {
+            "id": str(version.get("id") or ""),
+            "name": str(version.get("name") or ""),
+            "version_number": str(version.get("version_number") or ""),
+            "version_type": str(version.get("version_type") or "release"),
+            "game_versions": [str(item) for item in version.get("game_versions") or []][:16],
+            "loaders": [str(item) for item in version.get("loaders") or []],
+            "date_published": str(version.get("date_published") or ""),
+            "downloads": version.get("downloads", 0),
+            "changelog": str(version.get("changelog") or "")[:8000],
+            "filename": str(primary.get("filename") or ""),
+            "file_size": primary.get("size") or 0,
+            "sha1": str((primary.get("hashes") or {}).get("sha1") or ""),
+            "dependencies": dependencies,
+            "compatible": bool(fits),
+        }
 
     def pack_details(self, provider: str, project_id: str) -> dict[str, Any]:
         """Подробности модпака для карточки в каталоге сборок."""
@@ -372,12 +561,8 @@ class ModService:
             if version_id and candidate.get("id") != version_id:
                 continue
             if not version_id:
-                if context["mc"] and context["mc"] not in (candidate.get("game_versions") or []):
+                if not version_compatible(candidate, kind, context["mc"], context["loader"]):
                     continue
-                if kind == "mod" and context["loader"] not in ("", "vanilla"):
-                    loaders = [x.lower() for x in candidate.get("loaders") or []]
-                    if context["loader"] not in loaders:
-                        continue
             chosen = candidate
             break
         if not chosen:

@@ -66,6 +66,11 @@ class PathsTest(unittest.TestCase):
         self.assertEqual(target.parent, self.paths.exports)
         self.assertTrue(target.name.endswith(".zip"))
 
+    def test_export_filename_keeps_mrpack_extension(self):
+        target = self.paths.export_file("../../ms/mypack.mrpack")
+        self.assertEqual(target.parent, self.paths.exports)
+        self.assertEqual(target.name, "mypack.mrpack")
+
     def test_relative_is_inside_root(self):
         target = self.paths.profiles / "p" / "launcher-profile.json"
         self.assertEqual(self.paths.relative(target), "profiles/p/launcher-profile.json")
